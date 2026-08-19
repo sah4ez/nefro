@@ -1,0 +1,1268 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Нефро-дневник — учёт приёма жидкости</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💧</text></svg>">
+<style>
+  :root{
+    --bg:#eef2f7; --card:#ffffff; --ink:#0f172a; --muted:#64748b; --line:#e2e8f0;
+    --accent:#0e7490; --accent-soft:#e0f2f7; --teal:#14b8a6; --blue:#7dd3fc;
+    --danger:#dc2626; --warn:#d97706; --radius:14px;
+    --shadow:0 1px 2px rgba(15,23,42,.06), 0 8px 24px -12px rgba(15,23,42,.18);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg); color:var(--ink);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  button{font:inherit}
+  input,select,textarea{font:inherit;color:inherit}
+
+  /* ===== Шапка и вкладки ===== */
+  header{
+    position:sticky;top:0;z-index:20;
+    background:rgba(255,255,255,.92);backdrop-filter:blur(8px);
+    border-bottom:1px solid var(--line);
+  }
+  .header-inner{
+    max-width:1080px;margin:0 auto;padding:10px 16px;
+    display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+  }
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}
+  .brand .logo{font-size:22px}
+  .brand small{display:block;font-weight:500;color:var(--muted);font-size:11.5px;line-height:1.2}
+  nav{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+  .nav-btn{
+    border:1px solid transparent;background:transparent;color:var(--muted);
+    padding:8px 14px;border-radius:999px;cursor:pointer;font-weight:600;
+  }
+  .nav-btn:hover{background:var(--accent-soft);color:var(--accent)}
+  .nav-btn.active{background:var(--accent);color:#fff}
+  .bell{
+    border:none;background:transparent;font-size:19px;cursor:default;position:relative;
+    display:none;padding:4px;
+  }
+  .bell.visible{display:inline-block}
+  .bell::after{
+    content:"";position:absolute;top:4px;right:3px;width:9px;height:9px;border-radius:50%;
+    background:var(--danger);border:2px solid #fff;
+  }
+
+  main{max-width:1080px;margin:0 auto;padding:20px 16px 80px}
+  section.view{display:none}
+  section.view.active{display:block}
+  h2{margin:4px 0 16px;font-size:21px}
+  .sub{color:var(--muted);margin:-10px 0 16px;font-size:13.5px}
+
+  /* ===== Карточки ===== */
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px 18px;margin-bottom:16px}
+  .card h3{margin:0 0 12px;font-size:15.5px}
+  .stats-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:16px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:14px 16px}
+  .stat .label{color:var(--muted);font-size:12.5px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+  .stat .value{font-size:24px;font-weight:700;margin-top:2px}
+  .stat .hint{color:var(--muted);font-size:12.5px;margin-top:2px}
+  .progress{height:8px;border-radius:99px;background:var(--line);margin-top:10px;overflow:hidden}
+  .progress-fill{height:100%;border-radius:99px;background:var(--teal);transition:width .3s}
+  .progress-fill.over{background:var(--warn)}
+
+  /* ===== Кнопки и формы ===== */
+  .btn{
+    border:1px solid var(--line);background:var(--card);border-radius:10px;
+    padding:9px 16px;cursor:pointer;font-weight:600;color:var(--ink);
+  }
+  .btn:hover{border-color:var(--accent);color:var(--accent)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.primary:hover{background:#0c6277;color:#fff}
+  .btn.danger{color:var(--danger)}
+  .btn.danger:hover{border-color:var(--danger)}
+  .btn.small{padding:5px 10px;font-size:13px;border-radius:8px}
+  .btn.icon{padding:4px 8px}
+
+  label.field{display:flex;flex-direction:column;gap:5px;font-size:12.5px;font-weight:600;color:var(--muted)}
+  label.field input,label.field select,label.field textarea{
+    border:1px solid var(--line);border-radius:10px;padding:9px 10px;background:#fff;color:var(--ink);
+    font-weight:500;width:100%;
+  }
+  label.field input:focus,label.field select:focus,label.field textarea:focus{
+    outline:2px solid var(--accent);outline-offset:1px;border-color:var(--accent);
+  }
+  textarea{resize:vertical;min-height:44px}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .form-grid .span-all{grid-column:1/-1}
+  .form-actions{display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap}
+  .form-hint{color:var(--muted);font-size:12.5px}
+
+  /* ===== Навигация по дням ===== */
+  .day-nav{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  .day-nav input[type=date]{
+    border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff;font-weight:600;
+  }
+  .day-title{font-weight:700;font-size:16px;min-width:180px}
+
+  /* ===== Таблица ===== */
+  .table-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{
+    text-align:left;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04em;
+    padding:8px 10px;border-bottom:2px solid var(--line);white-space:nowrap;
+  }
+  td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  tbody tr:hover{background:#f8fafc}
+  td.actions{text-align:right;white-space:nowrap}
+  .tag{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12.5px;font-weight:600;background:var(--line)}
+  .tag.yes{background:#dcfce7;color:#166534}
+  .tag.no{background:#fee2e2;color:#991b1b}
+  .tag.color{background:var(--accent-soft);color:var(--accent)}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline;border:1px solid rgba(0,0,0,.15)}
+  tr.total-row td{font-weight:700;border-bottom:none;background:#f8fafc}
+  .empty{color:var(--muted);text-align:center;padding:26px 10px}
+
+  /* ===== Графики ===== */
+  .period-row{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+  .period-btn{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 16px;cursor:pointer;font-weight:600;color:var(--muted)}
+  .period-btn.active{background:var(--accent);border-color:var(--accent);color:#fff}
+  .charts-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:16px}
+  svg.chart{width:100%;height:auto;display:block}
+  svg.chart .bar{transition:opacity .15s}
+  svg.chart .bar:hover{opacity:.75}
+  svg.chart text{font-family:inherit}
+  .legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:13px;color:var(--muted)}
+  .legend b{color:var(--ink)}
+  .no-data{color:var(--muted);text-align:center;padding:40px 0}
+
+  /* ===== Настройки ===== */
+  .setting-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .setting-row:last-child{border-bottom:none}
+  .setting-row .desc{font-size:12.5px;color:var(--muted)}
+  .switch{position:relative;display:inline-block;width:44px;height:24px;flex:none}
+  .switch input{opacity:0;width:0;height:0}
+  .switch .slider{
+    position:absolute;inset:0;background:var(--line);border-radius:99px;cursor:pointer;transition:.2s;
+  }
+  .switch .slider::before{
+    content:"";position:absolute;width:18px;height:18px;left:3px;top:3px;border-radius:50%;background:#fff;
+    box-shadow:0 1px 3px rgba(0,0,0,.25);transition:.2s;
+  }
+  .switch input:checked + .slider{background:var(--teal)}
+  .switch input:checked + .slider::before{transform:translateX(20px)}
+  select.inline,input.inline{border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:#fff}
+  .status-line{background:var(--accent-soft);border-radius:10px;padding:10px 14px;font-size:13.5px;margin-top:12px}
+
+  .import-preview{margin-top:12px;overflow-x:auto;max-height:320px;overflow-y:auto;border:1px solid var(--line);border-radius:10px}
+  .import-preview td.invalid{color:#b91c1c;background:#fef2f2}
+  .report{margin-top:10px;font-size:13.5px;font-weight:600;color:var(--teal)}
+
+  /* ===== Тост-напоминание ===== */
+  .toast{
+    position:fixed;right:16px;bottom:16px;z-index:50;max-width:340px;
+    background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);
+    border-radius:var(--radius);box-shadow:0 12px 40px -8px rgba(15,23,42,.35);padding:14px 16px;
+  }
+  .toast.hidden{display:none}
+  .toast-title{font-weight:700;font-size:15.5px;margin-bottom:4px}
+  .toast-text{color:var(--muted);font-size:13px;margin-bottom:12px}
+  .toast-actions{display:flex;gap:8px;flex-wrap:wrap}
+  .toast-close{
+    position:absolute;top:8px;right:10px;border:none;background:transparent;font-size:16px;
+    color:var(--muted);cursor:pointer;padding:2px 6px;
+  }
+
+  @media (max-width:640px){
+    .day-title{order:-1;width:100%}
+    .toast{left:16px;max-width:none}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="brand">
+      <span class="logo">💧</span>
+      <span>Нефро-дневник<small>учёт приёма жидкости и мочеиспусканий</small></span>
+    </div>
+    <nav>
+      <button class="nav-btn" data-tab="journal">Дневник</button>
+      <button class="nav-btn" data-tab="charts">Визуализация</button>
+      <button class="nav-btn" data-tab="settings">Напоминания и данные</button>
+    </nav>
+    <span class="bell" id="bell" title="Пора выпить воды">🔔</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- ===================== Дневник ===================== -->
+  <section class="view" id="view-journal">
+    <h2>Дневник</h2>
+    <p class="sub">Записи о приёме жидкости и мочеиспусканиях. Данные хранятся локально в вашем браузере.</p>
+
+    <div class="day-nav">
+      <span class="day-title" id="day-title"></span>
+      <button class="btn icon" id="btn-day-prev" title="Предыдущий день">←</button>
+      <input type="date" id="journal-date" aria-label="Дата">
+      <button class="btn icon" id="btn-day-next" title="Следующий день">→</button>
+      <button class="btn small" id="btn-today">Сегодня</button>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat">
+        <div class="label">Выпито за день</div>
+        <div class="value" id="stat-volume">0 мл</div>
+        <div class="hint" id="stat-volume-sub">норма — 2000 мл</div>
+        <div class="progress"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+      </div>
+      <div class="stat">
+        <div class="label">Мочеиспусканий</div>
+        <div class="value" id="stat-uri">0</div>
+        <div class="hint">записей с «Да» за день</div>
+      </div>
+      <div class="stat">
+        <div class="label">Записей</div>
+        <div class="value" id="stat-count">0</div>
+        <div class="hint">всего за выбранный день</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 id="form-title">Новая запись</h3>
+      <form id="record-form">
+        <div class="form-grid">
+          <label class="field">Дата
+            <input type="date" id="f-date" required>
+          </label>
+          <label class="field">Время
+            <input type="time" id="f-time" required>
+          </label>
+          <label class="field">Выпито жидкости, мл
+            <input type="number" id="f-volume" min="0" max="5000" step="50">
+          </label>
+          <label class="field">Мочеиспускание
+            <select id="f-urination">
+              <option value="Да">Да</option>
+              <option value="Нет">Нет</option>
+            </select>
+          </label>
+          <label class="field">Цвет мочи
+            <select id="f-color">
+              <option>Светло-соломенный</option>
+              <option>Светлый</option>
+              <option>Темноватый</option>
+              <option>Темный</option>
+              <option>Мутный</option>
+              <option value="">— не указан —</option>
+            </select>
+          </label>
+          <label class="field span-all">Примечания (боль, температура, давление)
+            <textarea id="f-notes" rows="2" placeholder="Например: самочувствие хорошее, АД 120/80"></textarea>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button type="submit" class="btn primary" id="form-submit">Добавить запись</button>
+          <button type="button" class="btn" id="form-cancel" style="display:none">Отмена</button>
+          <span class="form-hint">Форма предзаполнена значениями нормального режима</span>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h3>Записи дня</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Время</th><th>Выпито жидкости</th><th>Мочеиспускание</th><th>Цвет мочи</th><th>Примечания</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="records-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Визуализация ===================== -->
+  <section class="view" id="view-charts">
+    <h2>Визуализация и динамика</h2>
+    <p class="sub">Сводка и графики за выбранный период.</p>
+
+    <div class="period-row">
+      <button class="period-btn" data-days="7">7 дней</button>
+      <button class="period-btn" data-days="14">14 дней</button>
+      <button class="period-btn" data-days="30">30 дней</button>
+    </div>
+
+    <div class="stats-row" id="charts-cards"></div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <h3>Объём жидкости по дням</h3>
+        <div id="chart-volume"></div>
+      </div>
+      <div class="card">
+        <h3>Динамика (скользящее среднее за 3 дня)</h3>
+        <div id="chart-line"></div>
+      </div>
+      <div class="card">
+        <h3>Приёмы жидкости и мочеиспускания</h3>
+        <div id="chart-uri"></div>
+      </div>
+      <div class="card">
+        <h3>Цвет мочи за период</h3>
+        <div id="chart-color"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== Напоминания и данные ===================== -->
+  <section class="view" id="view-settings">
+    <h2>Напоминания и данные</h2>
+    <p class="sub">Напоминание о приёме воды рассчитывается от последнего зафиксированного приёма жидкости.</p>
+
+    <div class="card">
+      <h3>Напоминания о приёме воды</h3>
+      <div class="setting-row">
+        <div>Напоминания включены<div class="desc">показывать напоминание в приложении</div></div>
+        <label class="switch"><input type="checkbox" id="set-reminders"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>Интервал напоминания<div class="desc">от времени последнего приёма жидкости</div></div>
+        <select class="inline" id="set-interval">
+          <option value="30">каждые 30 минут</option>
+          <option value="60">каждый час</option>
+          <option value="90">каждые 1,5 часа</option>
+          <option value="120">каждые 2 часа</option>
+          <option value="180">каждые 3 часа</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div>Браузерные уведомления
+          <div class="desc" id="permission-status"></div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <label class="switch"><input type="checkbox" id="set-notifications"><span class="slider"></span></label>
+          <button class="btn small" id="btn-permission">Разрешить</button>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div>Звуковой сигнал<div class="desc">короткий сигнал при напоминании</div></div>
+        <label class="switch"><input type="checkbox" id="set-sound"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>Дневная норма жидкости, мл<div class="desc">используется в прогрессе и на графиках</div></div>
+        <input type="number" class="inline" id="set-norm" min="500" max="6000" step="100" style="width:110px">
+      </div>
+      <div class="status-line" id="reminder-status"></div>
+    </div>
+
+    <div class="card">
+      <h3>Экспорт и импорт данных (CSV)</h3>
+      <div class="form-actions" style="margin-top:0">
+        <button class="btn primary" id="btn-export">⬇ Экспортировать в CSV</button>
+        <button class="btn" id="btn-import">⬆ Импортировать из CSV</button>
+        <input type="file" id="import-file" accept=".csv,text/csv" hidden>
+      </div>
+      <div class="setting-row" id="import-date-wrap" style="display:none">
+        <div>Дата для импортируемых строк без даты<div class="desc">файл не содержит колонку «Дата» — записи будут отнесены к этой дате</div></div>
+        <input type="date" class="inline" id="import-date">
+      </div>
+      <div id="import-preview"></div>
+      <div class="report" id="import-report"></div>
+    </div>
+
+    <div class="card">
+      <h3>Очистка данных</h3>
+      <div class="setting-row">
+        <div>Удалить все записи<div class="desc">настройки и напоминания сохранятся; действие необратимо — сначала сделайте экспорт</div></div>
+        <button class="btn danger" id="btn-clear">Удалить все данные</button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- Тост-напоминание -->
+<div class="toast hidden" id="water-toast" role="alert">
+  <button class="toast-close" id="toast-close" title="Скрыть">×</button>
+  <div class="toast-title">💧 Пора выпить воды</div>
+  <div class="toast-text" id="toast-text"></div>
+  <div class="toast-actions">
+    <button class="btn primary small" id="toast-drank">Выпил 200 мл</button>
+    <button class="btn small" id="toast-snooze">Отложить 10 мин</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ================================================================
+ *  Константы и утилиты
+ * ================================================================ */
+const LS_RECORDS  = 'nefro.records.v1';
+const LS_SETTINGS = 'nefro.settings.v1';
+
+const COLORS = ['Светлый', 'Светло-соломенный', 'Темноватый', 'Темный', 'Мутный'];
+const COLOR_HEX = {
+  'Светлый': '#fde68a',
+  'Светло-соломенный': '#f5c542',
+  'Темноватый': '#d97706',
+  'Темный': '#92400e',
+  'Мутный': '#a8a29e',
+};
+
+/* Нормальный режим — значения для предзаполнения формы */
+const NORMAL = { volume: 200, urination: 'Да', color: 'Светло-соломенный' };
+
+const DEFAULT_SETTINGS = {
+  remindersEnabled: true,
+  intervalMin: 120,
+  dailyNormMl: 2000,
+  notificationsEnabled: false,
+  soundEnabled: true,
+};
+
+const $ = (sel) => document.querySelector(sel);
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+/* ---- Даты ---- */
+function todayStr() {
+  const d = new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function nowHM() {
+  const d = new Date();
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+}
+function parseDateStr(s) { // 'YYYY-MM-DD' -> Date (локальная зона)
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+}
+function addDaysStr(s, delta) {
+  const d = parseDateStr(s); if (!d) return s;
+  d.setDate(d.getDate() + delta);
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+}
+function fmtRu(s) { // 'YYYY-MM-DD' -> '19.08.2026'
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? m[3] + '.' + m[2] + '.' + m[1] : s;
+}
+function fmtShort(s) { // 'YYYY-MM-DD' -> '19.08'
+  const m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? m[3] + '.' + m[2] : s;
+}
+const WEEKDAYS = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+function weekdayName(s) { const d = parseDateStr(s); return d ? WEEKDAYS[d.getDay()] : ''; }
+function fmtTs(ts) { // timestamp -> человекочитаемо
+  const d = new Date(ts);
+  const day = d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  const hm = pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  const t = todayStr();
+  if (day === t) return 'сегодня в ' + hm;
+  if (day === addDaysStr(t, -1)) return 'вчера в ' + hm;
+  return fmtRu(day) + ' ' + hm;
+}
+
+/* ================================================================
+ *  Состояние
+ * ================================================================ */
+let records = [];   // {id, date, time, volume, urination, color, notes}
+let settings = { ...DEFAULT_SETTINGS };
+const ui = {
+  tab: 'journal',
+  date: todayStr(),      // выбранный день в дневнике
+  editingId: null,       // id записи в режиме редактирования
+  periodDays: 7,         // период графиков
+  importData: null,      // предпросмотр импорта
+};
+const sessionStart = Date.now();
+
+function loadState() {
+  try {
+    const r = JSON.parse(localStorage.getItem(LS_RECORDS));
+    if (Array.isArray(r)) records = r.filter((x) => x && x.date && x.time);
+  } catch (e) { /* повреждённые данные игнорируем */ }
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_SETTINGS));
+    if (s && typeof s === 'object') settings = { ...DEFAULT_SETTINGS, ...s };
+  } catch (e) { /* настройки по умолчанию */ }
+}
+function saveRecords() { localStorage.setItem(LS_RECORDS, JSON.stringify(records)); }
+function saveSettings() { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); }
+
+function sortRecords() {
+  records.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+}
+function recordsOfDay(date) {
+  return records.filter((r) => r.date === date);
+}
+
+/* ================================================================
+ *  Роутер вкладок
+ * ================================================================ */
+function switchTab(tab) {
+  ui.tab = tab;
+  document.querySelectorAll('.nav-btn').forEach((b) =>
+    b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('section.view').forEach((s) =>
+    s.classList.toggle('active', s.id === 'view-' + tab));
+  if (location.hash !== '#' + tab) location.hash = tab;
+  if (tab === 'charts') renderCharts();
+  if (tab === 'settings') renderSettings();
+}
+document.querySelectorAll('.nav-btn').forEach((b) =>
+  b.addEventListener('click', () => switchTab(b.dataset.tab)));
+window.addEventListener('hashchange', () => {
+  const t = (location.hash || '#journal').slice(1);
+  if (['journal', 'charts', 'settings'].includes(t) && t !== ui.tab) switchTab(t);
+});
+
+/* ================================================================
+ *  Вкладка «Дневник»
+ * ================================================================ */
+function fillFormDefaults() {
+  $('#f-date').value = ui.date;
+  $('#f-time').value = nowHM();
+  $('#f-volume').value = NORMAL.volume;
+  $('#f-urination').value = NORMAL.urination;
+  $('#f-color').value = NORMAL.color;
+  $('#f-notes').value = '';
+}
+
+function startEdit(id) {
+  const r = records.find((x) => x.id === id); if (!r) return;
+  ui.editingId = id;
+  $('#form-title').textContent = 'Редактирование записи';
+  $('#form-submit').textContent = 'Сохранить';
+  $('#form-cancel').style.display = '';
+  $('#f-date').value = r.date;
+  $('#f-time').value = r.time;
+  $('#f-volume').value = r.volume;
+  $('#f-urination').value = r.urination || 'Да';
+  $('#f-color').value = COLORS.includes(r.color) ? r.color : '';
+  $('#f-notes').value = r.notes || '';
+  $('#record-form').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function stopEdit() {
+  ui.editingId = null;
+  $('#form-title').textContent = 'Новая запись';
+  $('#form-submit').textContent = 'Добавить запись';
+  $('#form-cancel').style.display = 'none';
+  fillFormDefaults();
+}
+
+$('#record-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const date = $('#f-date').value;
+  const time = $('#f-time').value;
+  const volume = Math.max(0, parseInt($('#f-volume').value, 10) || 0);
+  if (!date || !time) return;
+  const data = {
+    date, time, volume,
+    urination: $('#f-urination').value,
+    color: $('#f-color').value,
+    notes: $('#f-notes').value.trim(),
+  };
+  if (ui.editingId) {
+    const i = records.findIndex((x) => x.id === ui.editingId);
+    if (i >= 0) records[i] = { ...records[i], ...data };
+    stopEdit();
+  } else {
+    records.push({ id: uid(), ...data });
+    ui.date = date;
+    $('#journal-date').value = date;
+    fillFormDefaults(); // сброс к нормальному режиму для следующей записи
+  }
+  sortRecords(); saveRecords(); render();
+  onRecordAdded();
+});
+$('#form-cancel').addEventListener('click', stopEdit);
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function deleteRecord(id) {
+  if (!confirm('Удалить эту запись?')) return;
+  records = records.filter((r) => r.id !== id);
+  if (ui.editingId === id) stopEdit();
+  saveRecords(); render();
+}
+
+function renderJournal() {
+  const day = ui.date;
+  const d = parseDateStr(day);
+  $('#day-title').textContent = d
+    ? (day === todayStr() ? 'Сегодня · ' : '') + weekdayName(day) + ', ' + fmtRu(day)
+    : '';
+  $('#journal-date').value = day;
+  // форма следует за выбранным днём (кроме режима редактирования)
+  if (!ui.editingId) $('#f-date').value = day;
+
+  const rows = recordsOfDay(day);
+  const volume = rows.reduce((s, r) => s + (+r.volume || 0), 0);
+  const uri = rows.filter((r) => r.urination === 'Да').length;
+
+  $('#stat-volume').textContent = volume.toLocaleString('ru-RU') + ' мл';
+  $('#stat-volume-sub').textContent = 'норма — ' + settings.dailyNormMl.toLocaleString('ru-RU') + ' мл';
+  const pct = Math.min(100, volume / settings.dailyNormMl * 100);
+  const fill = $('#progress-fill');
+  fill.style.width = pct + '%';
+  fill.classList.toggle('over', volume > settings.dailyNormMl);
+  $('#stat-uri').textContent = uri;
+  $('#stat-count').textContent = rows.length;
+
+  const tbody = $('#records-body');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty">За этот день записей нет.<br>Добавьте первую запись через форму выше.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((r) => {
+    const colorTag = r.color
+      ? `<span class="tag color"><span class="dot" style="background:${COLOR_HEX[r.color] || '#ccc'}"></span>${escapeHtml(r.color)}</span>`
+      : '<span class="tag">—</span>';
+    return `<tr>
+      <td><b>${escapeHtml(r.time)}</b></td>
+      <td>${r.volume ? r.volume.toLocaleString('ru-RU') + ' мл' : '—'}</td>
+      <td>${r.urination === 'Да' ? '<span class="tag yes">Да</span>' : r.urination === 'Нет' ? '<span class="tag no">Нет</span>' : '<span class="tag">—</span>'}</td>
+      <td>${colorTag}</td>
+      <td>${r.notes ? escapeHtml(r.notes) : '<span style="color:var(--muted)">—</span>'}</td>
+      <td class="actions">
+        <button class="btn icon" title="Редактировать" onclick="startEdit('${r.id}')">✏️</button>
+        <button class="btn icon" title="Удалить" onclick="deleteRecord('${r.id}')">🗑</button>
+      </td>
+    </tr>`;
+  }).join('') + `<tr class="total-row">
+      <td>Итого</td>
+      <td>${volume.toLocaleString('ru-RU')} мл</td>
+      <td>${uri}×</td>
+      <td colspan="3" style="color:var(--muted);font-weight:500">записей: ${rows.length}</td>
+    </tr>`;
+}
+
+$('#journal-date').addEventListener('change', (e) => { ui.date = e.target.value || todayStr(); renderJournal(); });
+$('#btn-day-prev').addEventListener('click', () => { ui.date = addDaysStr(ui.date, -1); renderJournal(); });
+$('#btn-day-next').addEventListener('click', () => { ui.date = addDaysStr(ui.date, 1); renderJournal(); });
+$('#btn-today').addEventListener('click', () => { ui.date = todayStr(); renderJournal(); });
+
+/* ================================================================
+ *  Вкладка «Визуализация» — SVG-графики без зависимостей
+ * ================================================================ */
+const SVGNS = 'http://www.w3.org/2000/svg';
+function svgEl(tag, attrs = {}, children = []) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  children.forEach((c) => el.appendChild(c));
+  return el;
+}
+function svgText(x, y, text, attrs = {}) {
+  return svgEl('text', { x, y, fill: '#64748b', 'font-size': 11, ...attrs }, [document.createTextNode(text)]);
+}
+function niceCeil(v) {
+  if (v <= 0) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+function lastNDays(n) {
+  const out = [];
+  for (let i = n - 1; i >= 0; i--) out.push(addDaysStr(todayStr(), -i));
+  return out;
+}
+function dayStats(date) {
+  const rows = recordsOfDay(date);
+  return {
+    date,
+    volume: rows.reduce((s, r) => s + (+r.volume || 0), 0),
+    intakes: rows.filter((r) => +r.volume > 0).length,
+    urinations: rows.filter((r) => r.urination === 'Да').length,
+    colors: rows.filter((r) => r.color).map((r) => r.color),
+  };
+}
+
+/* Общие оси: возвращает {svg, iw, ih, pt, pl, step} */
+function chartAxes(w, h, maxVal, n, fmt) {
+  const pl = 52, pr = 14, pt = 16, pb = 30;
+  const iw = w - pl - pr, ih = h - pt - pb;
+  const svg = svgEl('svg', { viewBox: `0 0 ${w} ${h}`, class: 'chart' });
+  for (let i = 0; i <= 4; i++) {
+    const t = i / 4, y = pt + ih * (1 - t);
+    svg.appendChild(svgEl('line', { x1: pl, x2: w - pr, y1: y, y2: y, stroke: '#e2e8f0', 'stroke-width': 1 }));
+    svg.appendChild(svgText(pl - 8, y + 4, fmt(maxVal * t), { 'text-anchor': 'end' }));
+  }
+  const step = iw / n;
+  return { svg, pl, pt, iw, ih, step };
+}
+
+function chartXLabels(svg, days, pl, step, w) {
+  const every = Math.ceil(days.length / 10);
+  days.forEach((d, i) => {
+    if (i % every && i !== days.length - 1) return;
+    svg.appendChild(svgText(pl + step * i + step / 2, svg.getAttribute('viewBox').split(' ')[3] - 8,
+      fmtShort(d.date), { 'text-anchor': 'middle' }));
+  });
+}
+
+function renderVolumeChart(days, norm) {
+  const box = $('#chart-volume');
+  const w = 720, h = 300;
+  const max = niceCeil(Math.max(norm, ...days.map((d) => d.volume), 1));
+  const { svg, pl, pt, ih, step } = chartAxes(w, h, max, days.length, (v) => Math.round(v).toLocaleString('ru-RU'));
+  const bw = Math.min(38, step * 0.6);
+  days.forEach((d, i) => {
+    const bh = d.volume / max * ih;
+    const x = pl + step * i + (step - bw) / 2;
+    const bar = svgEl('rect', {
+      x, y: pt + ih - bh, width: bw, height: Math.max(bh, d.volume ? 2 : 0),
+      rx: 3, fill: d.volume >= norm ? '#14b8a6' : '#7dd3fc', class: 'bar',
+    });
+    bar.appendChild(svgEl('title', {}, [document.createTextNode(
+      `${fmtRu(d.date)} — ${d.volume.toLocaleString('ru-RU')} мл`)]));
+    svg.appendChild(bar);
+    if (days.length <= 14 && d.volume)
+      svg.appendChild(svgText(x + bw / 2, pt + ih - bh - 5, Math.round(d.volume / 100) / 10 + 'л',
+        { 'text-anchor': 'middle', 'font-size': 9.5 }));
+  });
+  // линия нормы
+  const ny = pt + ih - norm / max * ih;
+  svg.appendChild(svgEl('line', { x1: pl, x2: w - 14, y1: ny, y2: ny, stroke: '#dc2626', 'stroke-dasharray': '6 4', 'stroke-width': 1.5 }));
+  svg.appendChild(svgText(w - 16, ny - 5, 'норма ' + settings.dailyNormMl.toLocaleString('ru-RU'), { 'text-anchor': 'end', fill: '#dc2626', 'font-size': 10.5 }));
+  chartXLabels(svg, days, pl, step, w);
+  box.innerHTML = ''; box.appendChild(svg);
+}
+
+function renderLineChart(days) {
+  const box = $('#chart-line');
+  const w = 720, h = 300;
+  const vals = days.map((d) => d.volume);
+  const max = niceCeil(Math.max(...vals, 1));
+  const { svg, pl, pt, ih, step } = chartAxes(w, h, max, days.length, (v) => Math.round(v).toLocaleString('ru-RU'));
+  const pt2xy = (i, v) => [pl + step * i + step / 2, pt + ih - v / max * ih];
+  // скользящее среднее за 3 дня
+  const ma = vals.map((_, i) => {
+    const win = vals.slice(Math.max(0, i - 2), i + 1);
+    return win.reduce((a, b) => a + b, 0) / win.length;
+  });
+  svg.appendChild(svgEl('polyline', {
+    points: ma.map((v, i) => pt2xy(i, v).join(',')).join(' '),
+    fill: 'none', stroke: '#6366f1', 'stroke-width': 2, 'stroke-dasharray': '5 4',
+  }));
+  svg.appendChild(svgEl('polyline', {
+    points: vals.map((v, i) => pt2xy(i, v).join(',')).join(' '),
+    fill: 'none', stroke: '#0e7490', 'stroke-width': 2.5, 'stroke-linejoin': 'round',
+  }));
+  vals.forEach((v, i) => {
+    const [x, y] = pt2xy(i, v);
+    const c = svgEl('circle', { cx: x, cy: y, r: 3.5, fill: '#fff', stroke: '#0e7490', 'stroke-width': 2 });
+    c.appendChild(svgEl('title', {}, [document.createTextNode(
+      `${fmtRu(days[i].date)} — ${v.toLocaleString('ru-RU')} мл (ср. ${Math.round(ma[i]).toLocaleString('ru-RU')})`)]));
+    svg.appendChild(c);
+  });
+  chartXLabels(svg, days, pl, step, w);
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  legend.innerHTML = '<span><span class="dot" style="background:#0e7490"></span>объём за день</span>' +
+    '<span><span class="dot" style="background:#6366f1"></span>среднее за 3 дня</span>';
+  box.innerHTML = ''; box.appendChild(svg); box.appendChild(legend);
+}
+
+function renderUriChart(days) {
+  const box = $('#chart-uri');
+  const w = 720, h = 300;
+  const max = niceCeil(Math.max(1, ...days.map((d) => Math.max(d.intakes, d.urinations))));
+  const { svg, pl, pt, ih, step } = chartAxes(w, h, max, days.length, (v) => Math.round(v));
+  const bw = Math.min(14, step * 0.28);
+  days.forEach((d, i) => {
+    const cx = pl + step * i + step / 2;
+    const mk = (v, dx, fill, name) => {
+      const bh = v / max * ih;
+      const r = svgEl('rect', {
+        x: cx + dx - bw / 2, y: pt + ih - bh, width: bw, height: Math.max(bh, v ? 2 : 0), rx: 2, fill, class: 'bar',
+      });
+      r.appendChild(svgEl('title', {}, [document.createTextNode(`${fmtRu(d.date)} — ${name}: ${v}`)]));
+      svg.appendChild(r);
+    };
+    mk(d.intakes, -bw / 2 - 1, '#7dd3fc', 'приёмов жидкости');
+    mk(d.urinations, bw / 2 + 1, '#0e7490', 'мочеиспусканий');
+  });
+  chartXLabels(svg, days, pl, step, w);
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  legend.innerHTML = '<span><span class="dot" style="background:#7dd3fc"></span>приёмы жидкости</span>' +
+    '<span><span class="dot" style="background:#0e7490"></span>мочеиспускания</span>';
+  box.innerHTML = ''; box.appendChild(svg); box.appendChild(legend);
+}
+
+function renderColorChart(days) {
+  const box = $('#chart-color');
+  const counts = {};
+  days.forEach((d) => d.colors.forEach((c) => { counts[c] = (counts[c] || 0) + 1; }));
+  const items = COLORS.filter((c) => counts[c]).map((c) => ({ name: c, count: counts[c], hex: COLOR_HEX[c] }));
+  const total = items.reduce((s, x) => s + x.count, 0);
+  if (!total) {
+    box.innerHTML = '<div class="no-data">Нет данных о цвете мочи за период</div>';
+    return;
+  }
+  const svg = svgEl('svg', { viewBox: '0 0 180 180', class: 'chart', style: 'max-width:200px;margin:0 auto' });
+  const cx = 90, cy = 90, R = 78, r = 50;
+  if (items.length === 1) {
+    svg.appendChild(svgEl('circle', { cx, cy, r: (R + r) / 2, fill: 'none', stroke: items[0].hex, 'stroke-width': R - r }));
+  } else {
+    let a = -Math.PI / 2;
+    items.forEach((it) => {
+      const a1 = a + it.count / total * Math.PI * 2;
+      const p = (ang, rad) => [cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)];
+      const [x0, y0] = p(a, R), [x1, y1] = p(a1, R), [xi1, yi1] = p(a1, r), [xi0, yi0] = p(a, r);
+      const la = a1 - a > Math.PI ? 1 : 0;
+      const seg = svgEl('path', {
+        d: `M ${x0} ${y0} A ${R} ${R} 0 ${la} 1 ${x1} ${y1} L ${xi1} ${yi1} A ${r} ${r} 0 ${la} 0 ${xi0} ${yi0} Z`,
+        fill: it.hex, stroke: '#fff', 'stroke-width': 1.5, class: 'bar',
+      });
+      seg.appendChild(svgEl('title', {}, [document.createTextNode(`${it.name}: ${it.count}`)]));
+      svg.appendChild(seg);
+      a = a1;
+    });
+  }
+  svg.appendChild(svgText(cx, cy - 2, String(total), { 'text-anchor': 'middle', 'font-size': 22, fill: '#0f172a', 'font-weight': 700 }));
+  svg.appendChild(svgText(cx, cy + 16, 'отметок', { 'text-anchor': 'middle', 'font-size': 10.5 }));
+  const legend = document.createElement('div');
+  legend.className = 'legend';
+  legend.innerHTML = items.map((it) =>
+    `<span><span class="dot" style="background:${it.hex}"></span>${it.name}: <b>${it.count}</b> (${Math.round(it.count / total * 100)}%)</span>`
+  ).join('');
+  box.innerHTML = ''; box.appendChild(svg); box.appendChild(legend);
+}
+
+function renderCharts() {
+  document.querySelectorAll('.period-btn').forEach((b) =>
+    b.classList.toggle('active', +b.dataset.days === ui.periodDays));
+  const days = lastNDays(ui.periodDays).map(dayStats);
+  const withData = days.filter((d) => d.volume > 0 || d.urinations);
+  const norm = settings.dailyNormMl;
+  const totalVol = days.reduce((s, d) => s + d.volume, 0);
+  const avg = withData.length ? Math.round(totalVol / withData.length) : 0;
+  const maxDay = withData.length ? withData.reduce((a, b) => (b.volume > a.volume ? b : a)) : null;
+  const below = withData.filter((d) => d.volume < norm).length;
+
+  const cards = [
+    ['Средний объём в день', avg ? avg.toLocaleString('ru-RU') + ' мл' : '—',
+      'по дням с записями'],
+    ['Всего за период', totalVol ? totalVol.toLocaleString('ru-RU') + ' мл' : '—',
+      `${ui.periodDays} дн. · ${(totalVol / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} л`],
+    ['Максимальный день', maxDay ? maxDay.volume.toLocaleString('ru-RU') + ' мл' : '—',
+      maxDay ? fmtRu(maxDay.date) : 'нет данных'],
+    ['Дни ниже нормы', withData.length ? below + ' из ' + withData.length : '—',
+      withData.length ? Math.round(below / withData.length * 100) + '% дней' : 'нет данных'],
+  ];
+  $('#charts-cards').innerHTML = cards.map(([l, v, h]) =>
+    `<div class="stat"><div class="label">${l}</div><div class="value">${v}</div><div class="hint">${h}</div></div>`
+  ).join('');
+
+  if (!records.length) {
+    const html = '<div class="no-data">Пока нет записей — добавьте их на вкладке «Дневник», и здесь появятся графики.</div>';
+    ['chart-volume', 'chart-line', 'chart-uri', 'chart-color'].forEach((id) => { $('#' + id).innerHTML = html; });
+    return;
+  }
+  renderVolumeChart(days, norm);
+  renderLineChart(days);
+  renderUriChart(days);
+  renderColorChart(days);
+}
+document.querySelectorAll('.period-btn').forEach((b) =>
+  b.addEventListener('click', () => { ui.periodDays = +b.dataset.days; renderCharts(); }));
+
+/* ================================================================
+ *  CSV: экспорт и импорт
+ * ================================================================ */
+const CSV_HEADER = ['Дата', 'Время', 'Выпито жидкости (мл)', 'Мочеиспускание (Да/Нет)', 'Цвет мочи', 'Примечания (боль, температура, давление)'];
+
+function csvField(v) {
+  v = String(v ?? '');
+  return /[",\n\r;]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+}
+function buildCsv() {
+  const lines = [CSV_HEADER.join(',')];
+  for (const r of [...records].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))) {
+    lines.push([r.date, r.time, r.volume, r.urination || '-', r.color || '-', r.notes || '-']
+      .map(csvField).join(','));
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+$('#btn-export').addEventListener('click', () => {
+  if (!records.length) { alert('Нет данных для экспорта.'); return; }
+  const blob = new Blob(['\uFEFF' + buildCsv()], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'nefro-journal-' + todayStr() + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+
+/* ---- Парсер CSV (RFC 4180-ish) ---- */
+function parseCsv(text) {
+  text = text.replace(/^\uFEFF/, '');
+  const rows = []; let row = [], field = '', inQ = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inQ) {
+      if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+      else field += c;
+    } else if (c === '"') inQ = true;
+    else if (c === ',') { row.push(field); field = ''; }
+    else if (c === '\n') { row.push(field); field = ''; rows.push(row); row = []; }
+    else if (c !== '\r') field += c;
+  }
+  if (field !== '' || row.length) { row.push(field); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ''));
+}
+
+function normTimeStr(s) {
+  s = String(s || '').trim().replace('.', ':').replace(/\s/g, '');
+  const m = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return '';
+  const h = +m[1], mi = +m[2];
+  return (h <= 23 && mi <= 59) ? pad2(h) + ':' + pad2(mi) : '';
+}
+function normVolumeNum(s) {
+  const m = String(s ?? '').replace(/\s/g, '').match(/\d+/);
+  return m ? Math.max(0, parseInt(m[0], 10)) : null;
+}
+function normDateCsv(s, fallback) {
+  s = String(s || '').trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (m) return m[1] + '-' + pad2(+m[2]) + '-' + pad2(+m[3]);
+  m = s.match(/^(\d{1,2})[.\/](\d{1,2})[.\/](\d{4})$/);
+  if (m) return m[3] + '-' + pad2(+m[2]) + '-' + pad2(+m[1]);
+  return fallback || '';
+}
+function normUrination(s) {
+  const t = String(s || '').trim().toLowerCase();
+  if (!t || t === '-' || t === '—') return '';
+  if (t.startsWith('д') || t === 'yes' || t === 'y' || t === '+') return 'Да';
+  if (t.startsWith('н') || t === 'no' || t === 'n') return 'Нет';
+  return '';
+}
+function normColorCsv(s) {
+  const t = String(s || '').trim().toLowerCase();
+  if (!t || t === '-' || t === '—') return '';
+  if (t.includes('мутн')) return 'Мутный';
+  if (t.includes('темноват') || t.includes('тёмноват')) return 'Темноватый';
+  if (t.includes('темн') || t.includes('тёмн')) return 'Темный';
+  if (t.includes('солом')) return 'Светло-соломенный';
+  if (t.includes('светл')) return 'Светлый';
+  return '';
+}
+
+/* Преобразование строк CSV в записи */
+function csvRowsToRecords(rows, fallbackDate) {
+  if (!rows.length) return { items: [], skipped: 0 };
+
+  let body = rows, map = null;
+  const head = rows[0].map((c) => c.toLowerCase());
+  const joined = head.join(' ');
+  if (joined.includes('время') || joined.includes('выпито') || joined.includes('дата')) {
+    body = rows.slice(1);
+    map = {};
+    head.forEach((name, i) => {
+      if (name.includes('дата')) map.date = i;
+      else if (name.includes('время')) map.time = i;
+      else if (name.includes('выпито') || name.includes('жидкост') || name === 'мл' || name.includes('объём') || name.includes('объем')) map.volume = i;
+      else if (name.includes('мочеиспускан') || name.includes('попис')) map.urination = i;
+      else if (name.includes('цвет')) map.color = i;
+      else if (name.includes('примечан') || name.includes('замет') || name.includes('коммент')) map.notes = i;
+    });
+  }
+
+  const items = []; let skipped = 0;
+  for (const row of body) {
+    let date = '', time = '', volume = null, urination = '', color = '', notes = '';
+    if (map) {
+      date = map.date !== undefined ? row[map.date] : '';
+      time = map.time !== undefined ? row[map.time] : '';
+      volume = map.volume !== undefined ? normVolumeNum(row[map.volume]) : null;
+      urination = map.urination !== undefined ? normUrination(row[map.urination]) : '';
+      color = map.color !== undefined ? normColorCsv(row[map.color]) : '';
+      notes = map.notes !== undefined ? (row[map.notes] || '') : '';
+    } else if (row.length >= 6) {
+      [date, time, volume, urination, color, notes] = row; volume = normVolumeNum(volume);
+    } else if (row.length === 5) {
+      [time, volume, urination, color, notes] = row; volume = normVolumeNum(volume);
+    } else if (row.length === 4) {
+      [time, volume, urination, notes] = row; volume = normVolumeNum(volume);
+    } else {
+      skipped++; continue;
+    }
+    time = normTimeStr(time);
+    if (!time) { skipped++; continue; }  // строки-заглушки «...», «-» и пр.
+    if (volume === null) volume = 0;
+    urination = normUrination(urination); color = normColorCsv(color);
+    notes = String(notes || '').trim();
+    if (notes === '-' || notes === '—') notes = '';
+    items.push({ date: normDateCsv(date, fallbackDate), time, volume, urination, color, notes });
+  }
+  return { items, skipped };
+}
+
+/* ---- Импорт с предпросмотром ---- */
+$('#btn-import').addEventListener('click', () => $('#import-file').click());
+$('#import-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const buf = await file.arrayBuffer();
+  let text = new TextDecoder('utf-8').decode(buf);
+  if (text.includes('\uFFFD')) text = new TextDecoder('windows-1251').decode(buf); // файл из Excel в CP1251
+
+  const fallbackDate = $('#import-date').value || todayStr();
+  const { items, skipped } = csvRowsToRecords(parseCsv(text), fallbackDate);
+  const hasDateless = items.some((r) => !r.date);
+  $('#import-date-wrap').style.display = hasDateless ? '' : 'none';
+
+  ui.importData = { items };
+  const existKeys = new Set(records.map((r) => r.date + '|' + r.time + '|' + r.volume));
+  const seen = new Set();
+  const previewRows = items.map((r) => {
+    const key = r.date + '|' + r.time + '|' + r.volume;
+    const dup = existKeys.has(key) || seen.has(key);
+    seen.add(key);
+    return { ...r, dup };
+  });
+  ui.importData.preview = previewRows;
+
+  const nDup = previewRows.filter((r) => r.dup).length;
+  const ok = previewRows.length - nDup;
+  const wrap = $('#import-preview');
+  if (!previewRows.length) {
+    wrap.innerHTML = '<div class="no-data">В файле не найдено подходящих строк. Ожидается формат: ' +
+      'Время, Выпито жидкости (мл), Мочеиспускание (Да/Нет), Цвет мочи, Примечания — ' +
+      'наша колонка «Дата» необязательна.</div>';
+    $('#import-report').textContent = '';
+    return;
+  }
+  const head = '<tr><th></th><th>Дата</th><th>Время</th><th>Мл</th><th>Мочеисп.</th><th>Цвет</th><th>Примечания</th></tr>';
+  const body = previewRows.slice(0, 30).map((r, i) =>
+    `<tr><td class="${r.dup ? 'invalid' : ''}">${r.dup ? '⏭ дубль' : '✓'}</td>` +
+    `<td class="${r.dup ? 'invalid' : ''}">${r.date ? fmtRu(r.date) : '<i>без даты → ' + fmtRu(fallbackDate) + '</i>'}</td>` +
+    `<td>${r.time}</td><td>${r.volume}</td><td>${r.urination || '—'}</td>` +
+    `<td>${r.color || '—'}</td><td>${escapeHtml(r.notes) || '—'}</td></tr>`
+  ).join('') + (previewRows.length > 30 ? `<tr><td colspan="7" class="empty">…и ещё ${previewRows.length - 30}</td></tr>` : '');
+  wrap.innerHTML = `<div class="import-preview"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>
+    <div class="form-actions" style="margin-top:12px">
+      <button class="btn primary" id="btn-do-import">Импортировать ${ok ? ok + ' зап.' : ''}</button>
+      <span class="form-hint">пропущено строк: ${skipped + nDup}${nDup ? ' (в т.ч. дубли)' : ''}</span>
+    </div>`;
+  $('#btn-do-import').addEventListener('click', doImport);
+});
+
+function doImport() {
+  if (!ui.importData || !ui.importData.preview) return;
+  const existKeys = new Set(records.map((r) => r.date + '|' + r.time + '|' + r.volume));
+  let added = 0, dups = 0;
+  for (const r of ui.importData.preview) {
+    const key = r.date + '|' + r.time + '|' + r.volume;
+    if (existKeys.has(key)) { dups++; continue; }
+    existKeys.add(key);
+    records.push({ id: uid(), date: r.date || todayStr(), time: r.time, volume: r.volume, urination: r.urination, color: r.color, notes: r.notes });
+    added++;
+  }
+  sortRecords(); saveRecords(); render();
+  onRecordAdded();
+  $('#import-report').textContent = `Готово: добавлено ${added}, пропущено-дублей ${dups}. Всего записей: ${records.length}.`;
+  $('#import-preview').innerHTML = '';
+  ui.importData = null;
+}
+
+/* ---- Очистка данных ---- */
+let clearArmed = false, clearTimer = null;
+$('#btn-clear').addEventListener('click', () => {
+  const btn = $('#btn-clear');
+  if (!clearArmed) {
+    clearArmed = true;
+    btn.textContent = 'Точно удалить?';
+    clearTimer = setTimeout(() => { clearArmed = false; btn.textContent = 'Удалить все данные'; }, 5000);
+    return;
+  }
+  clearTimeout(clearTimer); clearArmed = false; btn.textContent = 'Удалить все данные';
+  records = []; saveRecords(); render();
+  $('#import-report').textContent = '';
+});
+
+/* ================================================================
+ *  Настройки и напоминания
+ * ================================================================ */
+function renderSettings() {
+  $('#set-reminders').checked = settings.remindersEnabled;
+  $('#set-interval').value = String(settings.intervalMin);
+  $('#set-notifications').checked = settings.notificationsEnabled;
+  $('#set-sound').checked = settings.soundEnabled;
+  $('#set-norm').value = settings.dailyNormMl;
+  $('#import-date').value = todayStr();
+  updatePermissionStatus();
+  renderReminderStatus();
+}
+
+function updatePermissionStatus() {
+  const el = $('#permission-status');
+  if (!('Notification' in window)) { el.textContent = 'недоступны в этом браузере'; return; }
+  el.textContent = Notification.permission === 'granted'
+    ? 'разрешение получено'
+    : Notification.permission === 'denied'
+      ? 'разрешение отклонено браузером'
+      : 'разрешение не запрошено';
+}
+
+$('#set-reminders').addEventListener('change', (e) => { settings.remindersEnabled = e.target.checked; saveSettings(); renderReminderStatus(); tickReminder(); });
+$('#set-interval').addEventListener('change', (e) => { settings.intervalMin = +e.target.value; saveSettings(); renderReminderStatus(); tickReminder(); });
+$('#set-notifications').addEventListener('change', (e) => { settings.notificationsEnabled = e.target.checked; saveSettings(); });
+$('#set-sound').addEventListener('change', (e) => { settings.soundEnabled = e.target.checked; saveSettings(); });
+$('#set-norm').addEventListener('change', (e) => {
+  settings.dailyNormMl = Math.min(6000, Math.max(500, +e.target.value || 2000));
+  e.target.value = settings.dailyNormMl;
+  saveSettings(); render();
+});
+$('#btn-permission').addEventListener('click', async () => {
+  if (!('Notification' in window)) return;
+  const p = await Notification.requestPermission();
+  updatePermissionStatus();
+  if (p === 'granted') { settings.notificationsEnabled = true; saveSettings(); $('#set-notifications').checked = true; }
+});
+
+/* Последний факт приёма жидкости: последняя запись с объёмом > 0 */
+function lastIntake() {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const r = records[i];
+    if (+r.volume > 0) return parseDateStr(r.date) ? new Date(r.date + 'T' + r.time + ':00').getTime() : null;
+  }
+  return null;
+}
+function renderReminderStatus() {
+  const el = $('#reminder-status');
+  if (!settings.remindersEnabled) { el.textContent = '🔕 Напоминания отключены.'; return; }
+  const ts = lastIntake();
+  if (ts) {
+    const next = ts + settings.intervalMin * 60000;
+    const overdue = Date.now() > next;
+    el.textContent = (overdue ? '⏰ Просрочено! ' : '') +
+      `Последний приём жидкости: ${fmtTs(ts)}. Следующее напоминание: ${fmtTs(next)}.`;
+  } else {
+    el.textContent = 'Записей о приёме жидкости пока нет — напоминание отсчитывается от открытия приложения.';
+  }
+}
+
+/* ---- Логика напоминаний ---- */
+let lastFiredBoundary = 0;
+let snoozeUntil = 0;
+
+function onRecordAdded() { lastFiredBoundary = 0; hideToast(); tickReminder(); renderReminderStatus(); }
+
+function beep() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Ctx();
+    if (ctx.state === 'suspended') ctx.resume();
+    [0, 0.22].forEach((off) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.frequency.value = 880; o.type = 'sine';
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + off);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + off + 0.18);
+      o.start(ctx.currentTime + off); o.stop(ctx.currentTime + off + 0.2);
+    });
+  } catch (e) { /* звук не критичен */ }
+}
+
+function fireReminder(anchor, hoursAgo) {
+  const text = anchor
+    ? `Последний приём — ${fmtTs(anchor)} (${hoursAgo}). Выпейте стакан воды.`
+    : 'Записей о приёме жидкости ещё нет — добавьте первую запись.';
+  $('#toast-text').textContent = text;
+  $('#water-toast').classList.remove('hidden');
+  if (settings.soundEnabled) beep();
+  if (settings.notificationsEnabled && 'Notification' in window && Notification.permission === 'granted') {
+    try { new Notification('💧 Нефро-дневник', { body: 'Пора выпить воды. ' + text, tag: 'nefro-water' }); } catch (e) { /* ignore */ }
+  }
+}
+function hideToast() { $('#water-toast').classList.add('hidden'); }
+
+function tickReminder() {
+  const overdue = isOverdue();
+  $('#bell').classList.toggle('visible', overdue && settings.remindersEnabled);
+  if (!settings.remindersEnabled) return;
+  const now = Date.now();
+  if (snoozeUntil > now) return;
+
+  const interval = settings.intervalMin * 60000;
+  const anchor = lastIntake() ?? sessionStart;
+  const due = anchor + interval;
+  if (now < due) return;
+
+  // ближайшая прошедшая граница повтора
+  const boundary = due + Math.floor((now - due) / interval) * interval;
+  if (!lastFiredBoundary || lastFiredBoundary < boundary) {
+    lastFiredBoundary = boundary;
+    const hoursAgo = settings.intervalMin >= 60
+      ? `более ${(settings.intervalMin / 60).toLocaleString('ru-RU', { maximumFractionDigits: 1 })} ч назад`
+      : `более ${settings.intervalMin} мин назад`;
+    fireReminder(anchor, hoursAgo);
+  }
+}
+function isOverdue() {
+  if (!settings.remindersEnabled || snoozeUntil > Date.now()) return false;
+  const anchor = lastIntake() ?? sessionStart;
+  return Date.now() >= anchor + settings.intervalMin * 60000;
+}
+
+setInterval(tickReminder, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tickReminder(); });
+
+$('#toast-close').addEventListener('click', hideToast);
+$('#toast-snooze').addEventListener('click', () => { snoozeUntil = Date.now() + 10 * 60000; hideToast(); tickReminder(); });
+$('#toast-drank').addEventListener('click', () => {
+  const now = new Date();
+  records.push({
+    id: uid(),
+    date: todayStr(),
+    time: pad2(now.getHours()) + ':' + pad2(now.getMinutes()),
+    volume: NORMAL.volume,
+    urination: NORMAL.urination,
+    color: NORMAL.color,
+    notes: '',
+  });
+  sortRecords(); saveRecords();
+  ui.date = todayStr();
+  render();
+  onRecordAdded();
+});
+
+/* ================================================================
+ *  Общий рендер и инициализация
+ * ================================================================ */
+function render() {
+  renderJournal();
+  if (ui.tab === 'charts') renderCharts();
+  if (ui.tab === 'settings') { renderReminderStatus(); updatePermissionStatus(); }
+}
+
+loadState();
+sortRecords();
+fillFormDefaults();
+renderSettings();
+const initialTab = (location.hash || '#journal').slice(1);
+switchTab(['journal', 'charts', 'settings'].includes(initialTab) ? initialTab : 'journal');
+render();
+tickReminder();
+</script>
+</body>
+</html>
