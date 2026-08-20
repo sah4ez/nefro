@@ -97,6 +97,21 @@
   .form-actions{display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap}
   .form-hint{color:var(--muted);font-size:12.5px}
 
+  /* ===== Быстрые кнопки ===== */
+  .quick-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .btn.quick{padding:16px 14px;font-size:16px;border-radius:12px;font-weight:700}
+  .btn.quick.water{background:var(--accent-soft);border-color:#bae6fd;color:var(--accent)}
+  .btn.quick.water:hover{background:#d3edf8;color:var(--accent)}
+  .btn.quick.toilet{background:#fef3c7;border-color:#fde68a;color:#92400e}
+  .btn.quick.toilet:hover{background:#fde9b8;color:#92400e}
+
+  /* ===== Авто-время в форме ===== */
+  .time-now{
+    display:flex;align-items:baseline;gap:8px;border:1px dashed #94a3b8;border-radius:10px;
+    padding:8px 10px;background:#f8fafc;font-weight:700;font-size:16px;color:var(--accent);
+  }
+  .time-now small{font-weight:500;font-size:11px;color:var(--muted)}
+
   /* ===== Навигация по дням ===== */
   .day-nav{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
   .day-nav input[type=date]{
@@ -202,6 +217,16 @@
     <h2>Дневник</h2>
     <p class="sub">Записи о приёме жидкости и мочеиспусканиях. Данные хранятся локально в вашем браузере.</p>
 
+    <div class="card">
+      <h3>Быстрая запись</h3>
+      <div class="quick-grid">
+        <button type="button" class="btn quick water" id="quick-100">💧 Выпил 100 мл</button>
+        <button type="button" class="btn quick water" id="quick-200">💧 Выпил 200 мл</button>
+        <button type="button" class="btn quick toilet" id="quick-toilet">🚽 В туалет</button>
+      </div>
+      <div class="form-hint" style="margin-top:10px">Время фиксируется автоматически по нажатию. Цвет, примечания и время можно изменить позже кнопкой ✏️.</div>
+    </div>
+
     <div class="day-nav">
       <span class="day-title" id="day-title"></span>
       <button class="btn icon" id="btn-day-prev" title="Предыдущий день">←</button>
@@ -236,8 +261,12 @@
           <label class="field">Дата
             <input type="date" id="f-date" required>
           </label>
-          <label class="field">Время
-            <input type="time" id="f-time" required>
+          <label class="field" id="time-now-wrap">
+            <span>Время</span>
+            <div class="time-now"><span id="time-now">--:--</span><small>сейчас, зафиксируется при сохранении</small></div>
+          </label>
+          <label class="field" id="f-time-wrap" style="display:none">Время
+            <input type="time" id="f-time">
           </label>
           <label class="field">Выпито жидкости, мл
             <input type="number" id="f-volume" min="0" max="5000" step="50">
@@ -340,6 +369,18 @@
         </select>
       </div>
       <div class="setting-row">
+        <div>Не беспокоить в часы сна<div class="desc">напоминания не показываются в ночное окно</div></div>
+        <label class="switch"><input type="checkbox" id="set-sleep-enabled"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div>Часы сна<div class="desc">например, с 23:00 до 07:00</div></div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="time" class="inline" id="set-sleep-from" aria-label="Сон с">
+          <span style="color:var(--muted)">–</span>
+          <input type="time" class="inline" id="set-sleep-to" aria-label="Сон до">
+        </div>
+      </div>
+      <div class="setting-row">
         <div>Браузерные уведомления
           <div class="desc" id="permission-status"></div>
         </div>
@@ -423,6 +464,9 @@ const DEFAULT_SETTINGS = {
   dailyNormMl: 2000,
   notificationsEnabled: false,
   soundEnabled: true,
+  sleepEnabled: true,
+  sleepFrom: '23:00',
+  sleepTo: '07:00',
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -529,13 +573,19 @@ window.addEventListener('hashchange', () => {
 /* ================================================================
  *  Вкладка «Дневник»
  * ================================================================ */
+function updateTimeNow() {
+  $('#time-now').textContent = nowHM();
+}
+
 function fillFormDefaults() {
   $('#f-date').value = ui.date;
-  $('#f-time').value = nowHM();
   $('#f-volume').value = NORMAL.volume;
   $('#f-urination').value = NORMAL.urination;
   $('#f-color').value = NORMAL.color;
   $('#f-notes').value = '';
+  $('#time-now-wrap').style.display = '';
+  $('#f-time-wrap').style.display = 'none';
+  updateTimeNow();
 }
 
 function startEdit(id) {
@@ -544,6 +594,8 @@ function startEdit(id) {
   $('#form-title').textContent = 'Редактирование записи';
   $('#form-submit').textContent = 'Сохранить';
   $('#form-cancel').style.display = '';
+  $('#time-now-wrap').style.display = 'none';
+  $('#f-time-wrap').style.display = '';
   $('#f-date').value = r.date;
   $('#f-time').value = r.time;
   $('#f-volume').value = r.volume;
@@ -564,7 +616,7 @@ function stopEdit() {
 $('#record-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const date = $('#f-date').value;
-  const time = $('#f-time').value;
+  const time = ui.editingId ? $('#f-time').value : nowHM(); // фиксируется в момент нажатия кнопки
   const volume = Math.max(0, parseInt($('#f-volume').value, 10) || 0);
   if (!date || !time) return;
   const data = {
@@ -591,6 +643,23 @@ $('#form-cancel').addEventListener('click', stopEdit);
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 }
+
+/* Быстрая запись одним нажатием: время = момент нажатия */
+function addQuickRecord(volume, urination, date) {
+  records.push({
+    id: uid(),
+    date: date || ui.date,
+    time: nowHM(),
+    volume,
+    urination,
+    color: '',
+    notes: '',
+  });
+  sortRecords(); saveRecords(); render(); onRecordAdded();
+}
+$('#quick-100').addEventListener('click', () => addQuickRecord(100, 'Нет'));
+$('#quick-200').addEventListener('click', () => addQuickRecord(200, 'Нет'));
+$('#quick-toilet').addEventListener('click', () => addQuickRecord(0, 'Да'));
 
 function deleteRecord(id) {
   if (!confirm('Удалить эту запись?')) return;
@@ -1107,6 +1176,9 @@ function renderSettings() {
   $('#set-notifications').checked = settings.notificationsEnabled;
   $('#set-sound').checked = settings.soundEnabled;
   $('#set-norm').value = settings.dailyNormMl;
+  $('#set-sleep-enabled').checked = settings.sleepEnabled;
+  $('#set-sleep-from').value = settings.sleepFrom;
+  $('#set-sleep-to').value = settings.sleepTo;
   $('#import-date').value = todayStr();
   updatePermissionStatus();
   renderReminderStatus();
@@ -1124,6 +1196,9 @@ function updatePermissionStatus() {
 
 $('#set-reminders').addEventListener('change', (e) => { settings.remindersEnabled = e.target.checked; saveSettings(); renderReminderStatus(); tickReminder(); });
 $('#set-interval').addEventListener('change', (e) => { settings.intervalMin = +e.target.value; saveSettings(); renderReminderStatus(); tickReminder(); });
+$('#set-sleep-enabled').addEventListener('change', (e) => { settings.sleepEnabled = e.target.checked; saveSettings(); renderReminderStatus(); tickReminder(); });
+$('#set-sleep-from').addEventListener('change', (e) => { settings.sleepFrom = e.target.value || '23:00'; saveSettings(); renderReminderStatus(); tickReminder(); });
+$('#set-sleep-to').addEventListener('change', (e) => { settings.sleepTo = e.target.value || '07:00'; saveSettings(); renderReminderStatus(); tickReminder(); });
 $('#set-notifications').addEventListener('change', (e) => { settings.notificationsEnabled = e.target.checked; saveSettings(); });
 $('#set-sound').addEventListener('change', (e) => { settings.soundEnabled = e.target.checked; saveSettings(); });
 $('#set-norm').addEventListener('change', (e) => {
@@ -1146,18 +1221,35 @@ function lastIntake() {
   }
   return null;
 }
+/* Часы сна: окно, в котором напоминания не беспокоят (поддерживает переход через полночь) */
+function hmToMin(hm) {
+  const m = String(hm || '').match(/^(\d{1,2}):(\d{2})$/);
+  return m ? +m[1] * 60 + +m[2] : null;
+}
+function isSleepNow() {
+  if (!settings.sleepEnabled) return false;
+  const from = hmToMin(settings.sleepFrom), to = hmToMin(settings.sleepTo);
+  if (from === null || to === null || from === to) return false;
+  const n = new Date();
+  const cur = n.getHours() * 60 + n.getMinutes();
+  return from < to ? (cur >= from && cur < to) : (cur >= from || cur < to);
+}
 function renderReminderStatus() {
   const el = $('#reminder-status');
   if (!settings.remindersEnabled) { el.textContent = '🔕 Напоминания отключены.'; return; }
+  const parts = [];
+  if (isSleepNow()) parts.push(`😴 Сейчас часы сна (${settings.sleepFrom}–${settings.sleepTo}) — напоминания не беспокоят до ${settings.sleepTo}.`);
   const ts = lastIntake();
   if (ts) {
     const next = ts + settings.intervalMin * 60000;
     const overdue = Date.now() > next;
-    el.textContent = (overdue ? '⏰ Просрочено! ' : '') +
-      `Последний приём жидкости: ${fmtTs(ts)}. Следующее напоминание: ${fmtTs(next)}.`;
+    parts.push((overdue ? '⏰ Просрочено! ' : '') +
+      `Последний приём жидкости: ${fmtTs(ts)}. Следующее напоминание: ${fmtTs(next)}.`);
   } else {
-    el.textContent = 'Записей о приёме жидкости пока нет — напоминание отсчитывается от открытия приложения.';
+    parts.push('Записей о приёме жидкости пока нет — напоминание отсчитывается от открытия приложения.');
   }
+  if (settings.sleepEnabled && !isSleepNow()) parts.push(`Часы сна: ${settings.sleepFrom}–${settings.sleepTo} — в это время без напоминаний.`);
+  el.textContent = parts.join(' ');
 }
 
 /* ---- Логика напоминаний ---- */
@@ -1197,9 +1289,10 @@ function fireReminder(anchor, hoursAgo) {
 function hideToast() { $('#water-toast').classList.add('hidden'); }
 
 function tickReminder() {
+  const sleeping = isSleepNow();
   const overdue = isOverdue();
-  $('#bell').classList.toggle('visible', overdue && settings.remindersEnabled);
-  if (!settings.remindersEnabled) return;
+  $('#bell').classList.toggle('visible', overdue && !sleeping && settings.remindersEnabled);
+  if (!settings.remindersEnabled || sleeping) return; // часы сна: не беспокоим
   const now = Date.now();
   if (snoozeUntil > now) return;
 
@@ -1224,26 +1317,13 @@ function isOverdue() {
   return Date.now() >= anchor + settings.intervalMin * 60000;
 }
 
-setInterval(tickReminder, 20000);
+setInterval(() => { tickReminder(); updateTimeNow(); }, 20000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tickReminder(); });
 
 $('#toast-close').addEventListener('click', hideToast);
 $('#toast-snooze').addEventListener('click', () => { snoozeUntil = Date.now() + 10 * 60000; hideToast(); tickReminder(); });
 $('#toast-drank').addEventListener('click', () => {
-  const now = new Date();
-  records.push({
-    id: uid(),
-    date: todayStr(),
-    time: pad2(now.getHours()) + ':' + pad2(now.getMinutes()),
-    volume: NORMAL.volume,
-    urination: NORMAL.urination,
-    color: NORMAL.color,
-    notes: '',
-  });
-  sortRecords(); saveRecords();
-  ui.date = todayStr();
-  render();
-  onRecordAdded();
+  addQuickRecord(200, 'Нет', todayStr());
 });
 
 /* ================================================================
