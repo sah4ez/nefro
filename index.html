@@ -115,6 +115,16 @@
   .span-2{grid-column:1/-1}
   td .mini{font-size:11.5px;color:var(--muted);margin-top:2px;font-weight:500}
 
+  /* ===== Подсветка диффа снапшота ===== */
+  tr.diff-add td{background:#dcfce7}
+  tr.diff-chg td{background:#fef3c7}
+  tr.diff-miss td{background:#fee2e2}
+  .diff-note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  #snap-paste{
+    width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 10px;
+    font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;box-sizing:border-box;
+  }
+
   /* ===== Навигация по дням ===== */
   .day-nav{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
   .day-nav input[type=date]{
@@ -218,7 +228,7 @@
   <!-- ===================== Дневник ===================== -->
   <section class="view" id="view-journal">
     <h2>Дневник</h2>
-    <p class="sub">Записи о приёме жидкости и мочеиспусканиях. Данные хранятся локально в вашем браузере.</p>
+    <p class="sub">Записи о приёме жидкости и мочеиспусканиях. Данные хранятся локально в вашем браузере (IndexedDB).</p>
 
     <div class="card">
       <h3>Быстрая запись</h3>
@@ -431,9 +441,44 @@
     </div>
 
     <div class="card">
+      <h3>Снапшоты данных (IndexedDB)</h3>
+      <div class="form-grid">
+        <label class="field">Название
+          <input type="text" id="snap-name" placeholder="например, до отпуска">
+        </label>
+        <label class="field">Период с
+          <input type="date" id="snap-from">
+        </label>
+        <label class="field">по
+          <input type="date" id="snap-to">
+        </label>
+      </div>
+      <div class="form-actions" style="margin-top:12px">
+        <button class="btn primary" id="btn-snap-create">Создать снапшот</button>
+        <button class="btn" id="btn-snap-import">⬆ Импорт снапшота (JSON)</button>
+        <button class="btn" id="btn-snap-paste-toggle">Вставить JSON вручную</button>
+        <input type="file" id="snap-file" accept=".json,application/json" hidden>
+      </div>
+      <div id="snap-paste-wrap" style="display:none;margin-top:12px">
+        <textarea id="snap-paste" rows="4" placeholder="Вставьте содержимое JSON-файла снапшота из другого браузера"></textarea>
+        <div class="form-actions" style="margin-top:8px">
+          <button class="btn" id="btn-snap-diff">Показать дифф</button>
+        </div>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table>
+          <thead><tr><th>Название</th><th>Период</th><th>Записей</th><th>Создан</th><th></th></tr></thead>
+          <tbody id="snap-body"></tbody>
+        </table>
+      </div>
+      <div id="snap-diff"></div>
+      <div class="report" id="snap-report"></div>
+    </div>
+
+    <div class="card">
       <h3>Очистка данных</h3>
       <div class="setting-row">
-        <div>Удалить все записи<div class="desc">настройки и напоминания сохранятся; действие необратимо — сначала сделайте экспорт</div></div>
+        <div>Удалить все записи<div class="desc">настройки, напоминания и снапшоты сохранятся; действие необратимо — сначала сделайте экспорт или снапшот</div></div>
         <button class="btn danger" id="btn-clear">Удалить все данные</button>
       </div>
     </div>
@@ -542,22 +587,101 @@ const ui = {
   date: todayStr(),      // выбранный день в дневнике
   editingId: null,       // id записи в режиме редактирования
   periodDays: 7,         // период графиков
-  importData: null,      // предпросмотр импорта
+  importData: null,      // предпросмотр импорта CSV
+  snapImport: null,      // импортируемый снапшот (для диффа)
 };
 const sessionStart = Date.now();
 
-function loadState() {
-  try {
-    const r = JSON.parse(localStorage.getItem(LS_RECORDS));
-    if (Array.isArray(r)) records = r.filter((x) => x && x.date && x.time);
-  } catch (e) { /* повреждённые данные игнорируем */ }
+function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_SETTINGS));
     if (s && typeof s === 'object') settings = { ...DEFAULT_SETTINGS, ...s };
   } catch (e) { /* настройки по умолчанию */ }
 }
-function saveRecords() { localStorage.setItem(LS_RECORDS, JSON.stringify(records)); }
 function saveSettings() { localStorage.setItem(LS_SETTINGS, JSON.stringify(settings)); }
+
+/* ================================================================
+ *  Хранилище: IndexedDB (records, snapshots); при недоступности — откат на localStorage
+ * ================================================================ */
+const DB_NAME = 'nefro-db';
+const LS_FALLBACK_RECORDS = 'nefro.records.v2';
+const LS_FALLBACK_SNAPS = 'nefro.snapshots.v1';
+let db = null;
+let storageMode = 'idb'; // 'idb' | 'localstorage'
+
+function idbReq(rq) {
+  return new Promise((res, rej) => { rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+}
+async function openDb() {
+  const rq = indexedDB.open(DB_NAME, 1);
+  rq.onupgradeneeded = () => {
+    const d = rq.result;
+    if (!d.objectStoreNames.contains('records')) d.createObjectStore('records', { keyPath: 'id' });
+    if (!d.objectStoreNames.contains('snapshots')) d.createObjectStore('snapshots', { keyPath: 'id' });
+  };
+  return idbReq(rq);
+}
+function idbStore(name, mode) { return db.transaction(name, mode).objectStore(name); }
+
+async function stLoadRecords() {
+  if (storageMode === 'idb') return (await idbReq(idbStore('records', 'readonly').getAll())) || [];
+  return JSON.parse(localStorage.getItem(LS_FALLBACK_RECORDS) || '[]');
+}
+async function stSaveRecords(list) {
+  if (storageMode === 'idb') {
+    const t = db.transaction('records', 'readwrite');
+    const s = t.objectStore('records');
+    s.clear(); list.forEach((r) => s.put(r));
+    return new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); });
+  }
+  localStorage.setItem(LS_FALLBACK_RECORDS, JSON.stringify(list));
+}
+async function stLoadSnapshots() {
+  if (storageMode === 'idb') return (await idbReq(idbStore('snapshots', 'readonly').getAll())) || [];
+  return JSON.parse(localStorage.getItem(LS_FALLBACK_SNAPS) || '[]');
+}
+async function stSaveSnapshots(list) {
+  if (storageMode === 'idb') {
+    const t = db.transaction('snapshots', 'readwrite');
+    const s = t.objectStore('snapshots');
+    s.clear(); list.forEach((x) => s.put(x));
+    return new Promise((res, rej) => { t.oncomplete = res; t.onerror = () => rej(t.error); });
+  }
+  localStorage.setItem(LS_FALLBACK_SNAPS, JSON.stringify(list));
+}
+
+/* Последовательное сохранение записей (полная перезапись, защита от гонок) */
+let saveChain = Promise.resolve();
+function saveRecords() {
+  const copy = records.map((r) => ({ ...r }));
+  saveChain = saveChain.then(() => stSaveRecords(copy)).catch((e) => console.error('Ошибка сохранения:', e));
+}
+
+/* Разовая миграция данных из старого localStorage-хранилища и из резервного (если ранее сработал откат) */
+async function migrateFromLocalStorage() {
+  let migrated = 0;
+
+  async function mergeFrom(key, keep) {
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    try {
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) {
+        const existing = new Set(records.map((r) => r.id));
+        list.forEach((r) => {
+          if (r && r.date && r.time && !existing.has(r.id)) { records.push(r); migrated++; existing.add(r.id); }
+        });
+        if (migrated) { sortRecords(); await stSaveRecords(records); }
+        if (keep) localStorage.setItem(key + '.backup', raw);
+        localStorage.removeItem(key);
+      }
+    } catch (e) { console.error('Ошибка миграции:', e); }
+  }
+
+  await mergeFrom(LS_RECORDS, true); // старое хранилище v1 — со страховочной копией
+  if (storageMode === 'idb') await mergeFrom(LS_FALLBACK_RECORDS, false); // данные после отката — переносим в IDB
+  return migrated;
+}
 
 function sortRecords() {
   records.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
@@ -1234,6 +1358,183 @@ function doImport() {
   ui.importData = null;
 }
 
+/* ================================================================
+ *  Снапшоты: создание, список, экспорт JSON, импорт с диффом
+ * ================================================================ */
+async function renderSnapshots() {
+  const body = $('#snap-body');
+  if (!body) return;
+  const snaps = await stLoadSnapshots();
+  snaps.sort((a, b) => b.createdAt - a.createdAt);
+  if (!snaps.length) {
+    body.innerHTML = '<tr><td colspan="5" class="empty">Снапшотов пока нет — создайте снимок данных за нужный период.</td></tr>';
+    return;
+  }
+  body.innerHTML = snaps.map((s) => `<tr>
+    <td><b>${escapeHtml(s.name)}</b></td>
+    <td>${fmtRu(s.from)} — ${fmtRu(s.to)}</td>
+    <td>${s.count}</td>
+    <td>${fmtTs(s.createdAt)}</td>
+    <td class="actions">
+      <button class="btn icon" title="Экспорт JSON" onclick="exportSnapshot('${s.id}')">⬇</button>
+      <button class="btn icon" title="Удалить" onclick="deleteSnapshot('${s.id}')">🗑</button>
+    </td>
+  </tr>`).join('');
+}
+
+async function createSnapshot() {
+  const from = $('#snap-from').value, to = $('#snap-to').value;
+  if (!from || !to || from > to) { $('#snap-report').textContent = 'Укажите корректный период (с ≤ по).'; return; }
+  const recs = records.filter((r) => r.date >= from && r.date <= to).map((r) => ({ ...r }));
+  if (!recs.length) { $('#snap-report').textContent = 'В выбранном периоде нет записей.'; return; }
+  const name = $('#snap-name').value.trim() || `снапшот ${fmtRu(from)} — ${fmtRu(to)}`;
+  const snaps = await stLoadSnapshots();
+  snaps.push({ id: uid(), name, from, to, createdAt: Date.now(), count: recs.length, records: recs });
+  await stSaveSnapshots(snaps);
+  $('#snap-report').textContent = `Снапшот «${name}» создан: ${recs.length} записей за ${fmtRu(from)} — ${fmtRu(to)}.`;
+  renderSnapshots();
+}
+
+async function exportSnapshot(id) {
+  const snaps = await stLoadSnapshots();
+  const s = snaps.find((x) => x.id === id);
+  if (!s) return;
+  const payload = {
+    app: 'nefro-dnevnik',
+    type: 'nefro-snapshot', version: 1,
+    name: s.name, from: s.from, to: s.to, createdAt: s.createdAt,
+    count: s.records.length, records: s.records,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `nefro-snapshot-${s.from}_${s.to}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+async function deleteSnapshot(id) {
+  if (!confirm('Удалить снапшот?')) return;
+  await stSaveSnapshots((await stLoadSnapshots()).filter((s) => s.id !== id));
+  renderSnapshots();
+}
+
+/* ---- Дифф снапшота против локальных данных ---- */
+function recHash(r) {
+  return JSON.stringify([r.date, r.time, +r.volume || 0, +r.durationSec || 0, r.urination || '', r.color || '', r.notes || '']);
+}
+function snapshotDiff(snapRecs, localRecs, from, to) {
+  const inRange = localRecs.filter((r) => r.date >= from && r.date <= to);
+  const byHash = new Map(inRange.map((r) => [recHash(r), r]));
+  const byTime = new Map();
+  inRange.forEach((r) => {
+    const k = r.date + '|' + r.time;
+    if (!byTime.has(k)) byTime.set(k, []);
+    byTime.get(k).push(r);
+  });
+  const added = [], changed = [], unchanged = [];
+  const used = new Set();
+  for (const sr of snapRecs) {
+    const h = recHash(sr);
+    const exact = byHash.get(h);
+    if (exact && !used.has(exact.id)) { used.add(exact.id); unchanged.push(sr); continue; }
+    const cands = (byTime.get(sr.date + '|' + sr.time) || []).filter((r) => !used.has(r.id));
+    const sameContent = cands.find((r) => recHash(r) === h);
+    if (sameContent) { used.add(sameContent.id); unchanged.push(sr); continue; }
+    if (cands.length) { used.add(cands[0].id); changed.push({ incoming: sr, local: cands[0] }); }
+    else added.push(sr);
+  }
+  const missing = inRange.filter((r) => !used.has(r.id));
+  return { added, changed, unchanged, missing };
+}
+function recShort(r) {
+  const parts = [];
+  if (+r.volume) parts.push(r.volume + ' мл');
+  if (r.urination) parts.push(r.urination);
+  if (+r.durationSec) parts.push(r.durationSec + ' с');
+  if (r.color) parts.push(r.color);
+  if (r.notes) parts.push('«' + r.notes + '»');
+  return parts.join(' · ') || '—';
+}
+function diffRow(cls, date, time, status, localStr, snapStr) {
+  return `<tr class="diff-${cls}"><td>${fmtRu(date)}</td><td>${time}</td><td>${status}</td>` +
+    `<td>${escapeHtml(localStr)}</td><td>${escapeHtml(snapStr)}</td></tr>`;
+}
+function renderSnapDiff() {
+  const data = ui.snapImport;
+  if (!data) return;
+  const box = $('#snap-diff');
+  const d = snapshotDiff(data.records, records, data.from, data.to);
+  const rows = [];
+  d.added.forEach((r) => rows.push(diffRow('add', r.date, r.time, '＋ добавится', '—', recShort(r))));
+  d.changed.forEach(({ incoming, local }) => rows.push(diffRow('chg', incoming.date, incoming.time, '↻ обновится', recShort(local), recShort(incoming))));
+  d.missing.forEach((r) => rows.push(diffRow('miss', r.date, r.time, 'нет в снапшоте', recShort(r), '—')));
+  if (!rows.length) rows.push('<tr><td colspan="5" class="empty">Все записи снапшота совпадают с локальными — изменений нет.</td></tr>');
+  box.innerHTML = `
+    <div class="status-line" style="margin-top:12px">Дифф с локальными данными (${fmtRu(data.from)} — ${fmtRu(data.to)}):
+      совпадают — <b>${d.unchanged.length}</b>, новых — <b>${d.added.length}</b>, изменённых — <b>${d.changed.length}</b>, локальных без пары — <b>${d.missing.length}</b> (не изменятся)</div>
+    <div class="table-wrap" style="margin-top:10px;border:1px solid var(--line);border-radius:10px;max-height:340px;overflow-y:auto">
+      <table><thead><tr><th>Дата</th><th>Время</th><th>Статус</th><th>Локально</th><th>В снапшоте</th></tr></thead>
+      <tbody>${rows.join('')}</tbody></table>
+    </div>
+    <div class="diff-note">🟩 новая запись будет добавлена · 🟨 локальная запись будет заменена версией из снапшота · 🟥 запись есть локально, но отсутствует в снапшоте — останется без изменений</div>
+    ${(d.added.length || d.changed.length)
+      ? `<div class="form-actions" style="margin-top:10px"><button class="btn primary" id="btn-snap-apply">Применить: добавить ${d.added.length}, обновить ${d.changed.length}</button></div>`
+      : ''}`;
+  const applyBtn = $('#btn-snap-apply');
+  if (applyBtn) applyBtn.addEventListener('click', applySnapshotImport);
+}
+async function applySnapshotImport() {
+  const data = ui.snapImport;
+  if (!data) return;
+  const d = snapshotDiff(data.records, records, data.from, data.to);
+  d.changed.forEach(({ incoming, local }) => {
+    const i = records.findIndex((r) => r.id === local.id);
+    if (i >= 0) records[i] = { ...incoming, id: records[i].id };
+  });
+  d.added.forEach((r) => records.push({ ...r, id: uid() }));
+  sortRecords();
+  saveRecords();
+  render();
+  onRecordAdded();
+  $('#snap-report').textContent = `Снапшот применён: добавлено ${d.added.length}, обновлено ${d.changed.length}. Всего записей: ${records.length}.`;
+  $('#snap-diff').innerHTML = '';
+  ui.snapImport = null;
+  $('#snap-paste').value = '';
+  $('#snap-paste-wrap').style.display = 'none';
+}
+function handleSnapshotJson(text) {
+  try {
+    const data = JSON.parse(text);
+    if (!data || data.type !== 'nefro-snapshot' || !Array.isArray(data.records) || !data.from || !data.to) throw new Error('format');
+    data.records = data.records.filter((r) => r && r.date && r.time);
+    if (!data.records.length) throw new Error('empty');
+    ui.snapImport = data;
+    $('#snap-report').textContent = '';
+    renderSnapDiff();
+  } catch (e) {
+    $('#snap-report').textContent = 'Не удалось разобрать JSON снапшота (ожидается файл, созданный кнопкой «Экспорт» на вкладке «Напоминания и данные»).';
+    $('#snap-diff').innerHTML = '';
+    ui.snapImport = null;
+  }
+}
+
+$('#btn-snap-create').addEventListener('click', createSnapshot);
+$('#btn-snap-import').addEventListener('click', () => $('#snap-file').click());
+$('#btn-snap-paste-toggle').addEventListener('click', () => {
+  const w = $('#snap-paste-wrap');
+  w.style.display = w.style.display === 'none' ? '' : 'none';
+});
+$('#btn-snap-diff').addEventListener('click', () => handleSnapshotJson($('#snap-paste').value));
+$('#snap-file').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  const rd = new FileReader();
+  rd.onload = () => handleSnapshotJson(rd.result);
+  rd.readAsText(file);
+});
+
 /* ---- Очистка данных ---- */
 let clearArmed = false, clearTimer = null;
 $('#btn-clear').addEventListener('click', () => {
@@ -1263,8 +1564,11 @@ function renderSettings() {
   $('#set-sleep-from').value = settings.sleepFrom;
   $('#set-sleep-to').value = settings.sleepTo;
   $('#import-date').value = todayStr();
+  $('#snap-from').value = addDaysStr(todayStr(), -7);
+  $('#snap-to').value = todayStr();
   updatePermissionStatus();
   renderReminderStatus();
+  renderSnapshots();
 }
 
 function updatePermissionStatus() {
@@ -1423,14 +1727,28 @@ function render() {
   if (ui.tab === 'settings') { renderReminderStatus(); updatePermissionStatus(); }
 }
 
-loadState();
-sortRecords();
-fillFormDefaults();
-renderSettings();
-const initialTab = (location.hash || '#journal').slice(1);
-switchTab(['journal', 'charts', 'settings'].includes(initialTab) ? initialTab : 'journal');
-render();
-tickReminder();
+(async function init() {
+  loadSettings();
+  try {
+    if (!('indexedDB' in window)) throw new Error('IndexedDB недоступен');
+    db = await openDb();
+  } catch (e) {
+    storageMode = 'localstorage';
+    console.warn('Перехожу на localStorage:', e);
+  }
+  try { records = await stLoadRecords(); } catch (e) { records = []; }
+  const migrated = await migrateFromLocalStorage();
+  sortRecords();
+  fillFormDefaults();
+  renderSettings();
+  const initialTab = (location.hash || '#journal').slice(1);
+  switchTab(['journal', 'charts', 'settings'].includes(initialTab) ? initialTab : 'journal');
+  render();
+  tickReminder();
+  if (migrated) {
+    $('#snap-report').textContent = `Миграция выполнена: ${migrated} записей перенесено из localStorage в ${storageMode === 'idb' ? 'IndexedDB' : 'новое хранилище'} (старая копия сохранена в localStorage как nefro.records.v1.backup).`;
+  }
+})();
 </script>
 </body>
 </html>
