@@ -111,6 +111,9 @@
     padding:8px 10px;background:#f8fafc;font-weight:700;font-size:16px;color:var(--accent);
   }
   .time-now small{font-weight:500;font-size:11px;color:var(--muted)}
+  .field .field-hint{font-size:11px;color:var(--teal);font-weight:600;min-height:14px}
+  .span-2{grid-column:1/-1}
+  td .mini{font-size:11.5px;color:var(--muted);margin-top:2px;font-weight:500}
 
   /* ===== Навигация по дням ===== */
   .day-nav{display:flex;align-items:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
@@ -277,6 +280,10 @@
               <option value="Нет">Нет</option>
             </select>
           </label>
+          <label class="field">Длительность мочеиспускания, с
+            <input type="number" id="f-duration" min="0" max="600" step="1" placeholder="например, 25">
+            <span class="field-hint" id="duration-hint"></span>
+          </label>
           <label class="field">Цвет мочи
             <select id="f-color">
               <option>Светло-соломенный</option>
@@ -344,6 +351,10 @@
         <h3>Цвет мочи за период</h3>
         <div id="chart-color"></div>
       </div>
+      <div class="card span-2">
+        <h3>Анализ по Зимницкому</h3>
+        <div id="chart-zimnitsky"></div>
+      </div>
     </div>
   </section>
 
@@ -396,6 +407,10 @@
       <div class="setting-row">
         <div>Дневная норма жидкости, мл<div class="desc">используется в прогрессе и на графиках</div></div>
         <input type="number" class="inline" id="set-norm" min="500" max="6000" step="100" style="width:110px">
+      </div>
+      <div class="setting-row">
+        <div>Конвертация длительности: 1 с = N мл<div class="desc">оценка объёма мочи по длительности мочеиспускания (анализ по Зимницкому)</div></div>
+        <input type="number" class="inline" id="set-mlpersec" min="1" max="100" step="1" style="width:80px">
       </div>
       <div class="status-line" id="reminder-status"></div>
     </div>
@@ -467,6 +482,7 @@ const DEFAULT_SETTINGS = {
   sleepEnabled: true,
   sleepFrom: '23:00',
   sleepTo: '07:00',
+  mlPerSec: 20,
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -583,9 +599,19 @@ function fillFormDefaults() {
   $('#f-urination').value = NORMAL.urination;
   $('#f-color').value = NORMAL.color;
   $('#f-notes').value = '';
+  $('#f-duration').value = '';
+  updateDurationHint();
   $('#time-now-wrap').style.display = '';
   $('#f-time-wrap').style.display = 'none';
   updateTimeNow();
+}
+
+/* Живая подсказка: длительность × конвертация ≈ объём мочи */
+function updateDurationHint() {
+  const v = Math.max(0, parseInt($('#f-duration').value, 10) || 0);
+  $('#duration-hint').textContent = v > 0
+    ? `≈ ${(v * settings.mlPerSec).toLocaleString('ru-RU')} мл мочи (${v} с × ${settings.mlPerSec} мл/с)`
+    : '';
 }
 
 function startEdit(id) {
@@ -598,6 +624,8 @@ function startEdit(id) {
   $('#f-time-wrap').style.display = '';
   $('#f-date').value = r.date;
   $('#f-time').value = r.time;
+  $('#f-duration').value = r.durationSec > 0 ? r.durationSec : '';
+  updateDurationHint();
   $('#f-volume').value = r.volume;
   $('#f-urination').value = r.urination || 'Да';
   $('#f-color').value = COLORS.includes(r.color) ? r.color : '';
@@ -618,9 +646,10 @@ $('#record-form').addEventListener('submit', (e) => {
   const date = $('#f-date').value;
   const time = ui.editingId ? $('#f-time').value : nowHM(); // фиксируется в момент нажатия кнопки
   const volume = Math.max(0, parseInt($('#f-volume').value, 10) || 0);
+  const durationSec = Math.min(600, Math.max(0, parseInt($('#f-duration').value, 10) || 0));
   if (!date || !time) return;
   const data = {
-    date, time, volume,
+    date, time, volume, durationSec,
     urination: $('#f-urination').value,
     color: $('#f-color').value,
     notes: $('#f-notes').value.trim(),
@@ -639,6 +668,7 @@ $('#record-form').addEventListener('submit', (e) => {
   onRecordAdded();
 });
 $('#form-cancel').addEventListener('click', stopEdit);
+$('#f-duration').addEventListener('input', updateDurationHint);
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -700,10 +730,13 @@ function renderJournal() {
     const colorTag = r.color
       ? `<span class="tag color"><span class="dot" style="background:${COLOR_HEX[r.color] || '#ccc'}"></span>${escapeHtml(r.color)}</span>`
       : '<span class="tag">—</span>';
+    const durInfo = r.durationSec > 0
+      ? `<div class="mini">${r.durationSec} с ≈ ${Math.round(r.durationSec * settings.mlPerSec).toLocaleString('ru-RU')} мл</div>`
+      : '';
     return `<tr>
       <td><b>${escapeHtml(r.time)}</b></td>
       <td>${r.volume ? r.volume.toLocaleString('ru-RU') + ' мл' : '—'}</td>
-      <td>${r.urination === 'Да' ? '<span class="tag yes">Да</span>' : r.urination === 'Нет' ? '<span class="tag no">Нет</span>' : '<span class="tag">—</span>'}</td>
+      <td>${r.urination === 'Да' ? '<span class="tag yes">Да</span>' : r.urination === 'Нет' ? '<span class="tag no">Нет</span>' : '<span class="tag">—</span>'}${durInfo}</td>
       <td>${colorTag}</td>
       <td>${r.notes ? escapeHtml(r.notes) : '<span style="color:var(--muted)">—</span>'}</td>
       <td class="actions">
@@ -714,7 +747,7 @@ function renderJournal() {
   }).join('') + `<tr class="total-row">
       <td>Итого</td>
       <td>${volume.toLocaleString('ru-RU')} мл</td>
-      <td>${uri}×</td>
+      <td>${uri}×${(() => { const d = rows.reduce((s, r) => s + (+r.durationSec || 0), 0); return d ? `<div class="mini">моча ≈ ${Math.round(d * settings.mlPerSec).toLocaleString('ru-RU')} мл</div>` : ''; })()}</td>
       <td colspan="3" style="color:var(--muted);font-weight:500">записей: ${rows.length}</td>
     </tr>`;
 }
@@ -913,6 +946,47 @@ function renderColorChart(days) {
   box.innerHTML = ''; box.appendChild(svg); box.appendChild(legend);
 }
 
+/* Чистая функция Зимницкого: порции по 3 ч, дневной (06–18) и ночной (18–06) диурез */
+function computeZimnitsky(recs, mlPerSec) {
+  const buckets = Array(8).fill(0);
+  let dayU = 0, nightU = 0, portions = 0;
+  for (const r of recs) {
+    if (r.urination !== 'Да' || !(r.durationSec > 0)) continue;
+    const h = +String(r.time).slice(0, 2);
+    const ml = Math.round(r.durationSec * mlPerSec);
+    buckets[Math.min(7, Math.floor(h / 3))] += ml;
+    if (h >= 6 && h < 18) dayU += ml; else nightU += ml;
+    portions++;
+  }
+  return { buckets, dayU, nightU, total: dayU + nightU, portions };
+}
+
+function renderZimnitsky(days) {
+  const box = $('#chart-zimnitsky');
+  const labels = ['00–03', '03–06', '06–09', '09–12', '12–15', '15–18', '18–21', '21–24'];
+  const rows = days
+    .map((d) => ({ date: d.date, drank: d.volume, z: computeZimnitsky(recordsOfDay(d.date), settings.mlPerSec) }))
+    .filter((x) => x.drank > 0 || x.z.portions > 0);
+  if (!rows.length || !rows.some((x) => x.z.portions > 0)) {
+    box.innerHTML = '<div class="no-data">Нет данных: укажите длительность мочеиспускания в записях (в секундах), чтобы увидеть оценку диуреза по Зимницкому.</div>';
+    return;
+  }
+  const head = '<tr><th>Дата</th><th>Выпито</th>' + labels.map((l) => `<th>${l}</th>`).join('') +
+    '<th>Моча ≈</th><th>День / Ночь</th></tr>';
+  const body = rows.map((x) => {
+    const nightPct = x.z.total ? Math.round(x.z.nightU / x.z.total * 100) : 0;
+    return `<tr>
+      <td><b>${fmtRu(x.date)}</b>${x.z.portions ? '' : '<div class="mini">нет длительностей</div>'}</td>
+      <td>${x.drank ? x.drank.toLocaleString('ru-RU') + ' мл' : '—'}</td>
+      ${x.z.buckets.map((v) => `<td>${v ? v.toLocaleString('ru-RU') : '<span style="color:var(--muted)">—</span>'}</td>`).join('')}
+      <td><b>${x.z.total ? x.z.total.toLocaleString('ru-RU') + ' мл' : '—'}</b></td>
+      <td>${x.z.total ? `${x.z.dayU.toLocaleString('ru-RU')} / ${x.z.nightU.toLocaleString('ru-RU')} мл<div class="mini">ночь ${nightPct}%</div>` : '—'}</td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = `<div class="form-hint" style="margin-bottom:10px">Объём мочи оценён по длительности: 1 с = ${settings.mlPerSec} мл (настраивается). Дневной диурез: 06–18, ночной: 18–06. В норме ночной диурез ≈ 25–30% суточного.</div>
+    <div class="table-wrap"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>`;
+}
+
 function renderCharts() {
   document.querySelectorAll('.period-btn').forEach((b) =>
     b.classList.toggle('active', +b.dataset.days === ui.periodDays));
@@ -940,13 +1014,14 @@ function renderCharts() {
 
   if (!records.length) {
     const html = '<div class="no-data">Пока нет записей — добавьте их на вкладке «Дневник», и здесь появятся графики.</div>';
-    ['chart-volume', 'chart-line', 'chart-uri', 'chart-color'].forEach((id) => { $('#' + id).innerHTML = html; });
+    ['chart-volume', 'chart-line', 'chart-uri', 'chart-color', 'chart-zimnitsky'].forEach((id) => { $('#' + id).innerHTML = html; });
     return;
   }
   renderVolumeChart(days, norm);
   renderLineChart(days);
   renderUriChart(days);
   renderColorChart(days);
+  renderZimnitsky(days);
 }
 document.querySelectorAll('.period-btn').forEach((b) =>
   b.addEventListener('click', () => { ui.periodDays = +b.dataset.days; renderCharts(); }));
@@ -954,7 +1029,7 @@ document.querySelectorAll('.period-btn').forEach((b) =>
 /* ================================================================
  *  CSV: экспорт и импорт
  * ================================================================ */
-const CSV_HEADER = ['Дата', 'Время', 'Выпито жидкости (мл)', 'Мочеиспускание (Да/Нет)', 'Цвет мочи', 'Примечания (боль, температура, давление)'];
+const CSV_HEADER = ['Дата', 'Время', 'Выпито жидкости (мл)', 'Мочеиспускание (Да/Нет)', 'Длительность мочеиспускания (с)', 'Цвет мочи', 'Примечания (боль, температура, давление)'];
 
 function csvField(v) {
   v = String(v ?? '');
@@ -963,7 +1038,7 @@ function csvField(v) {
 function buildCsv() {
   const lines = [CSV_HEADER.join(',')];
   for (const r of [...records].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time))) {
-    lines.push([r.date, r.time, r.volume, r.urination || '-', r.color || '-', r.notes || '-']
+    lines.push([r.date, r.time, r.volume, r.urination || '-', r.durationSec > 0 ? r.durationSec : '-', r.color || '-', r.notes || '-']
       .map(csvField).join(','));
   }
   return lines.join('\r\n') + '\r\n';
@@ -1047,6 +1122,7 @@ function csvRowsToRecords(rows, fallbackDate) {
       if (name.includes('дата')) map.date = i;
       else if (name.includes('время')) map.time = i;
       else if (name.includes('выпито') || name.includes('жидкост') || name === 'мл' || name.includes('объём') || name.includes('объем')) map.volume = i;
+      else if (name.includes('длит') || name.includes('секунд')) map.duration = i; // до проверки «мочеиспускан»: заголовок содержит это слово
       else if (name.includes('мочеиспускан') || name.includes('попис')) map.urination = i;
       else if (name.includes('цвет')) map.color = i;
       else if (name.includes('примечан') || name.includes('замет') || name.includes('коммент')) map.notes = i;
@@ -1055,15 +1131,19 @@ function csvRowsToRecords(rows, fallbackDate) {
 
   const items = []; let skipped = 0;
   for (const row of body) {
-    let date = '', time = '', volume = null, urination = '', color = '', notes = '';
+    let date = '', time = '', volume = null, urination = '', color = '', notes = '', duration = 0;
     if (map) {
       date = map.date !== undefined ? row[map.date] : '';
       time = map.time !== undefined ? row[map.time] : '';
       volume = map.volume !== undefined ? normVolumeNum(row[map.volume]) : null;
       urination = map.urination !== undefined ? normUrination(row[map.urination]) : '';
+      duration = map.duration !== undefined ? (normVolumeNum(row[map.duration]) ?? 0) : 0;
       color = map.color !== undefined ? normColorCsv(row[map.color]) : '';
       notes = map.notes !== undefined ? (row[map.notes] || '') : '';
-    } else if (row.length >= 6) {
+    } else if (row.length >= 7) {
+      [date, time, volume, urination, duration, color, notes] = row;
+      volume = normVolumeNum(volume); duration = normVolumeNum(duration) ?? 0;
+    } else if (row.length === 6) {
       [date, time, volume, urination, color, notes] = row; volume = normVolumeNum(volume);
     } else if (row.length === 5) {
       [time, volume, urination, color, notes] = row; volume = normVolumeNum(volume);
@@ -1075,10 +1155,11 @@ function csvRowsToRecords(rows, fallbackDate) {
     time = normTimeStr(time);
     if (!time) { skipped++; continue; }  // строки-заглушки «...», «-» и пр.
     if (volume === null) volume = 0;
+    duration = Math.min(600, Math.max(0, duration || 0));
     urination = normUrination(urination); color = normColorCsv(color);
     notes = String(notes || '').trim();
     if (notes === '-' || notes === '—') notes = '';
-    items.push({ date: normDateCsv(date, fallbackDate), time, volume, urination, color, notes });
+    items.push({ date: normDateCsv(date, fallbackDate), time, volume, durationSec: duration, urination, color, notes });
   }
   return { items, skipped };
 }
@@ -1119,13 +1200,14 @@ $('#import-file').addEventListener('change', async (e) => {
     $('#import-report').textContent = '';
     return;
   }
-  const head = '<tr><th></th><th>Дата</th><th>Время</th><th>Мл</th><th>Мочеисп.</th><th>Цвет</th><th>Примечания</th></tr>';
+  const head = '<tr><th></th><th>Дата</th><th>Время</th><th>Мл</th><th>Мочеисп.</th><th>Длит, с</th><th>Цвет</th><th>Примечания</th></tr>';
   const body = previewRows.slice(0, 30).map((r, i) =>
     `<tr><td class="${r.dup ? 'invalid' : ''}">${r.dup ? '⏭ дубль' : '✓'}</td>` +
     `<td class="${r.dup ? 'invalid' : ''}">${r.date ? fmtRu(r.date) : '<i>без даты → ' + fmtRu(fallbackDate) + '</i>'}</td>` +
     `<td>${r.time}</td><td>${r.volume}</td><td>${r.urination || '—'}</td>` +
+    `<td>${r.durationSec || '—'}</td>` +
     `<td>${r.color || '—'}</td><td>${escapeHtml(r.notes) || '—'}</td></tr>`
-  ).join('') + (previewRows.length > 30 ? `<tr><td colspan="7" class="empty">…и ещё ${previewRows.length - 30}</td></tr>` : '');
+  ).join('') + (previewRows.length > 30 ? `<tr><td colspan="8" class="empty">…и ещё ${previewRows.length - 30}</td></tr>` : '');
   wrap.innerHTML = `<div class="import-preview"><table><thead>${head}</thead><tbody>${body}</tbody></table></div>
     <div class="form-actions" style="margin-top:12px">
       <button class="btn primary" id="btn-do-import">Импортировать ${ok ? ok + ' зап.' : ''}</button>
@@ -1142,7 +1224,7 @@ function doImport() {
     const key = r.date + '|' + r.time + '|' + r.volume;
     if (existKeys.has(key)) { dups++; continue; }
     existKeys.add(key);
-    records.push({ id: uid(), date: r.date || todayStr(), time: r.time, volume: r.volume, urination: r.urination, color: r.color, notes: r.notes });
+    records.push({ id: uid(), date: r.date || todayStr(), time: r.time, volume: r.volume, durationSec: r.durationSec || 0, urination: r.urination, color: r.color, notes: r.notes });
     added++;
   }
   sortRecords(); saveRecords(); render();
@@ -1176,6 +1258,7 @@ function renderSettings() {
   $('#set-notifications').checked = settings.notificationsEnabled;
   $('#set-sound').checked = settings.soundEnabled;
   $('#set-norm').value = settings.dailyNormMl;
+  $('#set-mlpersec').value = settings.mlPerSec;
   $('#set-sleep-enabled').checked = settings.sleepEnabled;
   $('#set-sleep-from').value = settings.sleepFrom;
   $('#set-sleep-to').value = settings.sleepTo;
@@ -1205,6 +1288,11 @@ $('#set-norm').addEventListener('change', (e) => {
   settings.dailyNormMl = Math.min(6000, Math.max(500, +e.target.value || 2000));
   e.target.value = settings.dailyNormMl;
   saveSettings(); render();
+});
+$('#set-mlpersec').addEventListener('change', (e) => {
+  settings.mlPerSec = Math.min(100, Math.max(1, +e.target.value || 20));
+  e.target.value = settings.mlPerSec;
+  saveSettings(); render(); updateDurationHint();
 });
 $('#btn-permission').addEventListener('click', async () => {
   if (!('Notification' in window)) return;
