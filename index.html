@@ -119,6 +119,12 @@
   tr.diff-add td{background:#dcfce7}
   tr.diff-chg td{background:#fef3c7}
   tr.diff-miss td{background:#fee2e2}
+  .sort-toggle{display:inline-flex;gap:4px;margin-left:12px;vertical-align:middle}
+  .sort-toggle button{
+    border:1px solid var(--line);background:#fff;border-radius:999px;padding:4px 12px;
+    cursor:pointer;font-size:12.5px;font-weight:600;color:var(--muted);
+  }
+  .sort-toggle button.active{background:var(--accent);border-color:var(--accent);color:#fff}
   .diff-note{font-size:12.5px;color:var(--muted);margin-top:8px}
   #snap-paste{
     width:100%;border:1px solid var(--line);border-radius:10px;padding:9px 10px;
@@ -317,7 +323,11 @@
     </div>
 
     <div class="card">
-      <h3>Записи дня</h3>
+      <h3 style="display:inline-block">Записи дня</h3>
+      <span class="sort-toggle">
+        <button data-order="desc" title="Сначала новые записи">Сначала новые</button>
+        <button data-order="asc" title="Сначала старые записи">Сначала старые</button>
+      </span>
       <div class="table-wrap">
         <table>
           <thead>
@@ -362,7 +372,11 @@
         <div id="chart-color"></div>
       </div>
       <div class="card span-2">
-        <h3>Анализ по Зимницкому</h3>
+        <h3 style="display:inline-block">Анализ по Зимницкому</h3>
+        <span class="sort-toggle">
+          <button data-order="desc" title="Сначала новые дни">Сначала новые</button>
+          <button data-order="asc" title="Сначала старые дни">Сначала старые</button>
+        </span>
         <div id="chart-zimnitsky"></div>
       </div>
     </div>
@@ -528,6 +542,7 @@ const DEFAULT_SETTINGS = {
   sleepFrom: '23:00',
   sleepTo: '07:00',
   mlPerSec: 20,
+  recordsOrder: 'desc', // сортировка таблицы записей: 'desc' — новые сверху, 'asc' — старые сверху
 };
 
 const $ = (sel) => document.querySelector(sel);
@@ -833,6 +848,8 @@ function renderJournal() {
   if (!ui.editingId) $('#f-date').value = day;
 
   const rows = recordsOfDay(day);
+  if (settings.recordsOrder !== 'asc') rows.reverse(); // по умолчанию — актуальная запись сверху
+  syncSortToggles();
   const volume = rows.reduce((s, r) => s + (+r.volume || 0), 0);
   const uri = rows.filter((r) => r.urination === 'Да').length;
 
@@ -880,6 +897,17 @@ $('#journal-date').addEventListener('change', (e) => { ui.date = e.target.value 
 $('#btn-day-prev').addEventListener('click', () => { ui.date = addDaysStr(ui.date, -1); renderJournal(); });
 $('#btn-day-next').addEventListener('click', () => { ui.date = addDaysStr(ui.date, 1); renderJournal(); });
 $('#btn-today').addEventListener('click', () => { ui.date = todayStr(); renderJournal(); });
+document.querySelectorAll('.sort-toggle button').forEach((b) =>
+  b.addEventListener('click', () => {
+    settings.recordsOrder = b.dataset.order;
+    saveSettings();
+    render(); // перерисовывает дневник и, при активной вкладке, визуализацию
+  }));
+function syncSortToggles() {
+  const order = settings.recordsOrder === 'asc' ? 'asc' : 'desc';
+  document.querySelectorAll('.sort-toggle button').forEach((b) =>
+    b.classList.toggle('active', b.dataset.order === order));
+}
 
 /* ================================================================
  *  Вкладка «Визуализация» — SVG-графики без зависимостей
@@ -1091,6 +1119,8 @@ function renderZimnitsky(days) {
   const rows = days
     .map((d) => ({ date: d.date, drank: d.volume, z: computeZimnitsky(recordsOfDay(d.date), settings.mlPerSec) }))
     .filter((x) => x.drank > 0 || x.z.portions > 0);
+  if (settings.recordsOrder !== 'asc') rows.reverse(); // по умолчанию — актуальный день сверху
+  syncSortToggles();
   if (!rows.length || !rows.some((x) => x.z.portions > 0)) {
     box.innerHTML = '<div class="no-data">Нет данных: укажите длительность мочеиспускания в записях (в секундах), чтобы увидеть оценку диуреза по Зимницкому.</div>';
     return;
@@ -1749,6 +1779,14 @@ function render() {
     $('#snap-report').textContent = `Миграция выполнена: ${migrated} записей перенесено из localStorage в ${storageMode === 'idb' ? 'IndexedDB' : 'новое хранилище'} (старая копия сохранена в localStorage как nefro.records.v1.backup).`;
   }
 })();
+
+/* Офлайн-режим: Service Worker (отдельный файл sw.js рядом с index.html).
+ * Регистрируется только на http(s) — при открытии с file:// не требуется. */
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service Worker не зарегистрирован:', e));
+  });
+}
 </script>
 </body>
 </html>
